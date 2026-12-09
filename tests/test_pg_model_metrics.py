@@ -78,3 +78,31 @@ def test_metrics_show_champion_score_when_compared(client):
     assert _value(t, "nongsdak_model_gate_passed", market="소매") == 0
     assert _value(t, "nongsdak_model_gate_score", market="도매", model="champion") is None   # 비교 안 함 → 안 내보냄
     assert _value(t, "nongsdak_model_gate_score", market="도매", model="lgbm") == pytest.approx(0.95)
+
+
+def test_health_reports_model_status(client, monkeypatch):
+    """/api/health 의 모델 상태 — 실제 SQL 로. blend 로 예측했는데 게이트를 넘은 LightGBM 이 있으면 degraded."""
+    from datetime import datetime
+
+    model_status = app_module.model_status
+    monkeypatch.setattr(model_status.config, "now_kst", lambda: datetime(2026, 11, 19, 9))
+    model_status.clear_cache()
+    c, conn = client
+    _fill(conn)
+    job.main(["--market", "소매"])
+
+    h = c.get("/api/health").json()
+    retail, wholesale = h["model"]["retail"], h["model"]["wholesale"]
+    assert retail["model"] == "blend" and retail["base_date"] == "2026-11-18" == retail["price_date"]
+    assert retail["forecast_age_days"] == 1 and retail["problems"] == []
+    assert wholesale["problems"] == ["예측이 없음"]          # 도매는 자료가 없다
+    assert h["status"] == "degraded" and h["ok"] is True
+
+    conn.execute("""INSERT INTO TBL_MODEL_RUN (MODEL_VERSION, MARKET_TYPE, MODEL, TRAINED_AT, DATA_END, TRAIN_ROWS,
+                        HOLDOUT_START, HOLDOUT_END, SCORE, BLEND_SCORE, PARITY_DIFF, PASSED, REASON, DEPLOYED)
+                    VALUES ('lgbm-retail-x', '소매', 'lgbm', '2026-11-16 03:10+09', '2026-11-14', 700000,
+                            '2026-08-25', '2026-10-19', 1.0864, 1.1183, 0, TRUE, '통과', TRUE)""")
+    model_status.clear_cache()
+    p = c.get("/api/health").json()["model"]["retail"]["problems"]
+    assert len(p) == 1 and "blend" in p[0]
+    model_status.clear_cache()
