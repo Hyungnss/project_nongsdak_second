@@ -31,6 +31,7 @@
 4. Actions 에서 `ci` 의 **서버 배포** 까지 초록인지 본다. 배포 작업이 스스로 확인하는 것:
    - DB 마이그레이션 (`database/migrate.sh`) — 새 버전을 띄우기 **전에**
    - `https://<도메인>/api/health` 200 · 응답의 `version` 이 태그와 같은지
+   - 응답의 `status` 가 `degraded` 면 경고(배포는 계속) — 시장마다 `model.<시장>.problems` 에 이유가 있다 (아래 장애 대응)
    - http → https 이동
 5. 바깥에서 한 번 더
    ```
@@ -98,6 +99,7 @@ docker compose exec collector python -m collector.train                       # 
 |---|---|---|
 | 사이트가 안 열림 | `docker compose ps` · `logs caddy` · `logs web` | 멈춘 컨테이너 `docker compose up -d`. 인증서 오류면 caddy 로그 (`caddy_data` 볼륨은 지우지 않는다 — 발급 횟수 제한) |
 | `/api/health` 503 | `logs db` · `df -h` | DB 가 죽었거나 디스크가 찼다 |
+| `/api/health` 의 `status: degraded` | 응답의 `model.retail` · `model.wholesale` 의 `problems` | 200 은 그대로다 (서비스는 돈다). '예측이 최근 가격을 따라오지 못함' · 'N일째 새로 나오지 않음' → 아래 '예측이 안 바뀜'. 'blend 로 예측 중' → 아래 '예측이 blend 로 나옴'. 긴 연휴(설 · 추석)에는 도매 휴장으로 'N일째' 가 뜰 수 있다. 1분 캐시라 고친 뒤 1분 뒤에 바뀐다 |
 | 예측이 안 바뀜 · 빈 목록 | `SELECT MAX(base_date), model_version, COUNT(*) FROM tbl_price_forecast GROUP BY 2` · `logs collector` | 예측은 17:30 가격 작업의 마지막 단계다. 철 지난 품종(7일 넘게 조사 없음)은 일부러 예측하지 않는다 (빈 목록). 급하면 `collector.predict` |
 | 가격이 안 바뀜 | `logs collector` · `collector.check` | KAMIS 장애면 다음 날 7일치를 다시 받아 메운다. 급하면 `--once` |
 | 날씨 · 물가 수집 실패 | `TBL_INGEST_LOG` 의 ERROR 행 | 키 만료(공공데이터포털 활용기간 · ECOS) → Secrets 갱신 후 재배포 |

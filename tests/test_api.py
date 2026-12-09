@@ -107,8 +107,19 @@ def test_frontend_files_are_served(client):
 
 def test_health_ok(client, monkeypatch):
     monkeypatch.setattr(db, "_query", lambda *a, **k: [{"ok": 1}])
+    monkeypatch.setattr(app_module.model_status, "status", lambda: {"status": "ok", "model": {}})
     r = client.get("/api/health")
     assert r.status_code == 200 and r.json()["ok"] is True and r.json()["version"]
+    assert r.json()["status"] == "ok" and "model" in r.json()
+
+
+def test_health_200_when_model_degraded(client, monkeypatch):
+    """모델에 문제가 있어도 DB 가 살아 있으면 200 — 컨테이너 healthcheck · 배포 확인이 모델 때문에 실패하지 않게."""
+    monkeypatch.setattr(db, "_query", lambda *a, **k: [{"ok": 1}])
+    monkeypatch.setattr(app_module.model_status, "status",
+                        lambda: {"status": "degraded", "model": {"retail": {"problems": ["예측이 없음"]}}})
+    r = client.get("/api/health")
+    assert r.status_code == 200 and r.json()["ok"] is True and r.json()["status"] == "degraded"
 
 
 def test_health_503_when_db_down(client, monkeypatch):

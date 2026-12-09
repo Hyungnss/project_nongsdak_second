@@ -32,6 +32,7 @@ import cart  # noqa: E402
 import config  # noqa: E402
 import db  # noqa: E402
 import model_metrics  # noqa: E402
+import model_status  # noqa: E402
 
 # 화면 파일은 루트의 frontend/ 에 있다. 주소는 예전처럼 /static/... 으로 낸다.
 STATIC_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -163,16 +164,18 @@ def briefing(market: Market = MARKET_Q):
 
 @app.get("/api/health")
 def health():
-    """서버와 DB 가 살아 있는지. 컨테이너 healthcheck 와 배포 직후 확인이 부른다.
+    """서버와 DB 가 살아 있는지 + 예측 모델 상태. 컨테이너 healthcheck 와 배포 직후 확인이 부른다.
 
     DB 에 SELECT 1 을 보내 본다. 실패하면 503 — 서버만 떠 있고 DB 를 못 보는 상태를
     '정상' 으로 보지 않기 위해서다.
+    모델 상태(model_status.py)는 200 을 바꾸지 않는다. 문제가 있으면 status="degraded" 와
+    시장마다 problems 로 알린다 (예측 멈춤 · blend 로 대신 예측 중 · 예측 없음).
     """
     try:
         db._query("SELECT 1 AS ok")
     except Exception as e:
         raise HTTPException(503, f"DB 에 접속할 수 없어요: {type(e).__name__}")
-    return {"ok": True, "version": config.APP_VERSION}
+    return {"ok": True, "version": config.APP_VERSION, **model_status.status()}
 
 
 @app.get("/")
