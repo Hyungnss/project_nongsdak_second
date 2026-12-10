@@ -33,7 +33,9 @@ import model_names
 CACHE_SECONDS = 60
 EVAL_DAYS = 28
 
-_cache = {"at": 0.0, "families": []}
+# at=None 은 '읽은 적 없음'. 0.0 으로 두면 안 된다 — time.monotonic() 은 부팅 뒤 초라, 막 켠 서버 · CI 에서는
+# 60 보다 작아 비운 캐시를 신선하다고 본다 (2026-12-10 CI 에서 지표가 비어 시험 실패).
+_cache = {"at": None, "families": []}
 
 
 def _ts(d):
@@ -101,7 +103,7 @@ class ModelCollector:
 
     def collect(self):
         now = time.monotonic()
-        if now - _cache["at"] >= CACHE_SECONDS:
+        if _cache["at"] is None or now - _cache["at"] >= CACHE_SECONDS:
             try:
                 _cache["families"] = _families()
             except Exception:           # DB 가 잠깐 안 돼도 /metrics(요청 지표)는 그대로 나가게 — 이 지표만 빠진다
@@ -124,4 +126,4 @@ def register():
 
 
 def clear_cache():
-    _cache["at"] = 0.0
+    _cache["at"] = None

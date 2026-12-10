@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -181,6 +181,25 @@ def health():
 @app.get("/")
 def index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+# ── 앱처럼 쓰기 (PWA) — docs/앱_계획.md 1단계 ─────────────────────────────
+# 서비스 워커는 자기가 놓인 경로 아래만 다룬다. /static/sw.js 면 /static/ 만이라, 루트(/sw.js)로 낸다.
+# 파일 안의 __VERSION__ 을 앱 버전으로 바꿔 내보낸다 → 배포하면 워커가 바뀌어 옛 캐시를 지운다.
+# 브라우저가 워커 파일 자체를 오래 들고 있지 않게 no-cache.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    js = (STATIC_DIR / "sw.js").read_text(encoding="utf-8").replace("__VERSION__", config.APP_VERSION)
+    return Response(js, media_type="text/javascript", headers=NO_CACHE)
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json",
+                        headers=NO_CACHE)
 
 
 @app.get("/developers")

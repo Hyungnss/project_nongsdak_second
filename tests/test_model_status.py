@@ -74,3 +74,14 @@ def test_status_survives_read_error(monkeypatch):
     model_status.clear_cache()
     s = model_status.status()
     assert s["status"] == "degraded" and s["model"] is None and "RuntimeError" in s["error"]
+
+
+def test_metrics_cache_refreshes_right_after_boot(monkeypatch):
+    """막 켠 기계(time.monotonic() < 60)에서도 비운 캐시는 다시 읽는다 — CI 가상머신에서 지표가 비던 버그."""
+    mm = app_module.model_metrics
+    calls = []
+    monkeypatch.setattr(mm.time, "monotonic", lambda: 5.0)
+    monkeypatch.setattr(mm, "_families", lambda: calls.append(1) or ["fam"])
+    mm.clear_cache()
+    assert list(mm.ModelCollector().collect()) == ["fam"] and calls == [1]
+    mm.clear_cache()
