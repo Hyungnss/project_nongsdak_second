@@ -131,6 +131,12 @@ def _app_version():
 
 APP_VERSION = _app_version()
 
+# 앱 전용 API(/api/app/v1 — backend/app_api.py)의 최소 · 최신 앱 버전.
+# 앱이 X-App-Version 헤더로 자기 버전을 보낸다. MIN 보다 낮으면 426 '업데이트가 필요해요'.
+# 스토어에 새 버전을 낸 뒤 옛 버전을 끊어야 할 때(API 를 깨야 할 때)만 MIN 을 올린다 (.env).
+MIN_APP_VERSION = get("MIN_APP_VERSION", "0.0.0")
+LATEST_APP_VERSION = get("LATEST_APP_VERSION")      # 없으면 null — 앱이 '새 버전 있어요' 를 띄우지 않는다
+
 
 # ── 시각 ──────────────────────────────────────────────────────────────────
 # KAMIS 조사일 · 공표 시각(17:00) · 수집 시각(17:30)은 전부 한국 시각이다.

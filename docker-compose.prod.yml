@@ -32,6 +32,12 @@ services:
       # web 은 바깥에 열려 있지 않아 caddy 만 말을 걸 수 있으므로 '*' 여도 안전하다.
       # (HTTPS 를 붙이면 로그인 쿠키의 Secure 가 이 값 덕분에 켜진다 — backend/auth.py)
       FORWARDED_ALLOW_IPS: "*"
+    # 접속 기록(IP 포함)이 끝없이 쌓이지 않게 10MB × 3개로 돌린다 — 개인정보처리방침(/privacy)에 적은 보관 기준
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   collector:
     build: !reset null

@@ -81,7 +81,8 @@ uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
 | 지금 사기 좋아요 | 평년 같은 때보다 많이 싼 품목 카드 |
 | **모든 품목 (시세판)** | 어제 · 1주 · 평년 대비 열 머리를 눌러 정렬. 한 페이지 30개 |
 | 오늘의 포춘쿠키 | 쿠키를 깨면 품목 하나를 무작위로 추천 |
-| 오른쪽 위 버튼 | **로그인 · 회원가입** (선택) · 다크 모드 전환 · **앱 설치** (설치할 수 있는 브라우저에서만) |
+| 오른쪽 위 버튼 | **로그인 · 회원가입** (선택) · 다크 모드 전환 · **앱 설치** (설치할 수 있는 브라우저에서만). 로그인하면 닉네임을 눌러 **내 계정**(로그아웃 · 회원 탈퇴) |
+| 개인정보처리방침 | `/privacy` — 모으는 것 · 보관 · 파기 · 탈퇴 방법 · 문의처. 화면 맨 아래 링크 (스토어 등록에도 이 주소를 쓴다) |
 | **앱처럼 쓰기 (PWA)** | 휴대폰 홈 화면에 설치. 인터넷이 끊기면 마지막으로 받은 시세를 '오프라인' 띠와 함께 보여 준다. 아이폰은 사파리 공유 → 홈 화면에 추가 (처음 한 번 안내) |
 
 검색은 `/api/products`로 이미 받아 둔 품종 163개를 클라이언트에서 거르므로 서버 왕복이 없다.
@@ -100,7 +101,9 @@ uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
 |---|---|
 | `backend/app.py` | FastAPI 라우트. 화면이 쓰는 것은 `/api/meta`, `/api/products`, `/api/detail`, `/api/briefing` (시세판 · 띠 · 상한가/하한가 · 포춘쿠키가 모두 이 자료를 같이 쓴다). `/api/movers`, `/api/fortune` 은 지금 화면에서 부르지 않는다. 전부 `?market=retail\|wholesale` 를 받는다 (기본 retail) |
 | `backend/db.py` | PostgreSQL 조회·집계. 모든 조회가 `MARKET_TYPE` 한 시장 안에서만 돈다. 대표 등급 우선순위 `RANK_PRIORITY`도 여기 있다 |
-| `backend/auth.py` | 회원가입 · 로그인 · 로그아웃 (`/api/auth/*`). 다른 API 가 붙여 쓰는 `current_user` · `require_user` 의존성 |
+| `backend/auth.py` | 회원가입 · 로그인 · 로그아웃 · 탈퇴 (`/api/auth/*`) · 로그인 시도 제한. 다른 API 가 붙여 쓰는 `current_user` · `require_user` 의존성 (쿠키 또는 Bearer) |
+| `backend/app_api.py` | **앱 전용 API** (`/api/app/v1/*`) — 응답 모양 고정 · Bearer 토큰 · 최소 앱 버전 |
+| `frontend/privacy.html` | 개인정보처리방침 (`/privacy`) |
 | `frontend/index.html` | 화면 전체 (외부 리소스 0건) |
 | `frontend/auth.js` · `auth.css` | 오른쪽 위 로그인 버튼과 팝업. 다른 기능이 쓰는 `window.nongsdaqAuth` |
 | `backend/cart.py` | 장바구니 (`/api/cart/*`). 로그인한 회원만 쓴다 |
@@ -118,8 +121,10 @@ uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
 |---|---|
 | 가입 정보 | 아이디(영문 소문자·숫자·`_` 4~20자, 대소문자 구분 없음) · 비밀번호(8~64자) · 닉네임(2~20자) |
 | 비밀번호 | 표준 라이브러리 `hashlib.scrypt` 해시만 `TBL_USER` 에 저장. 원문은 어디에도 남지 않는다 |
-| 로그인 유지 | `TBL_USER_SESSION` + HttpOnly 쿠키 `nongsdaq_session` (14일). 쿠키에는 무작위 토큰만 있고, DB 에는 그 SHA-256 만 둔다. 로그아웃하면 행을 지워 즉시 무효 |
-| API | `POST /api/auth/signup` · `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` |
+| 로그인 유지 | `TBL_USER_SESSION` + HttpOnly 쿠키 `nongsdaq_session` (14일). 쿠키에는 무작위 토큰만 있고, DB 에는 그 SHA-256 만 둔다. 로그아웃하면 행을 지워 즉시 무효. 앱은 같은 세션을 `Authorization: Bearer <토큰>` 으로 (60일) |
+| 시도 제한 | 같은 아이디로 연달아 5번 틀리면 5분, 같은 IP 로 10분 안에 20번 틀리면 그 10분이 끝날 때까지 `429` + `Retry-After`. 서버 메모리에서 센다 (`auth.LoginGuard`) |
+| 탈퇴 | `DELETE /api/auth/me` (비밀번호 다시 확인 · 틀리면 403 · 시도 제한 같이). 회원 행 하나를 지우면 세션 · 장바구니 · API 키 · 사용량 · 알림 기기 · 알림 설정이 외래키 `ON DELETE CASCADE` 로 같이 지워진다 |
+| API | `POST /api/auth/signup` · `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` · `DELETE /api/auth/me` |
 
 새 기능에서 로그인을 쓰는 법 — 자세한 예시는 `auth.py` · `auth.js` 맨 위 주석에 있다.
 
@@ -134,8 +139,8 @@ def cart(user: dict = Depends(auth.require_user)): ...
 const user = await nongsdaqAuth.require();
 ```
 
-개인 데이터 테이블은 `TBL_USER.USER_NO` 를 외래키로 건다.
-로그인 시도 횟수 제한(무차별 대입 방어)은 아직 없다 — 배포 전에 붙일 것.
+개인 데이터 테이블은 `TBL_USER.USER_NO` 를 외래키로 **`ON DELETE CASCADE`** 로 건다 — 빠뜨리면 탈퇴가 실패한다
+(`tests/test_pg_app_api.py` 가 TBL_USER 를 가리키는 외래키를 전부 확인한다).
 
 ---
 
@@ -159,6 +164,30 @@ const user = await nongsdaqAuth.require();
 nongsdaqCart.open();                       // 패널 열기
 nongsdaqCart.add(item, kind, rank, name);  // 한 품목 담기
 ```
+
+---
+
+## 앱 전용 API (`/api/app/v1`)
+
+안드로이드 앱(Flutter, [docs/앱_계획.md](docs/앱_계획.md) 3단계)이 쓴다. 화면용 `/api/*` 는 웹에 맞춰 언제든 바뀌지만,
+스토어 앱은 옛 버전이 몇 주씩 남는다. 그래서 앱은 **응답 모양이 고정된** 이 경로만 쓴다 — 필드는 더하기만 하고,
+깨야 하면 `/api/app/v2` 를 만든다. 필드 목록은 `tests/test_pg_app_api.py` 가 고정한다.
+
+| | |
+|---|---|
+| 인증 | 시세는 없이. 장바구니 · 기기 · 알림 설정은 `Authorization: Bearer <토큰>` (`/auth/login` · `/auth/signup` 이 준다, 60일) |
+| 앱 버전 | 앱이 `X-App-Version: 1.2.3` 을 보낸다. `.env` 의 `MIN_APP_VERSION` 보다 낮으면 **`426`** + `X-Min-App-Version` (앱이 업데이트 화면을 띄운다). 헤더가 없으면 통과 |
+| 오류 | 화면용과 같은 `{"detail": "..."}` |
+
+| 엔드포인트 | 내용 |
+|---|---|
+| `GET /config` | 서버 버전 · 최소/최신 앱 버전 (**버전 검사 없이** — 앱이 켜질 때 먼저) |
+| `GET /briefing` · `GET /products` | 홈 화면 목록 · 검색용 품목 → 품종 (`market`) |
+| `GET /items/{item}/{kind}` | 상세 — 오늘 가격 · 시점별 비교 · 차트(평년) · **1 · 2 · 4주 예측**을 한 번에 (`rank`, `days`, `market`) |
+| `POST /auth/signup` · `/auth/login` · `/auth/logout` · `GET/DELETE /auth/me` | 토큰 발급 · 끊기 · 탈퇴 |
+| `GET/POST/DELETE /cart` · `PATCH/DELETE /cart/{cart_no}` | 장바구니 (바뀐 장바구니 전체를 돌려준다) |
+| `PUT /devices` · `DELETE /devices` (본문 `{token}`) | 알림 받을 기기(FCM 토큰) 등록 · 해제. 같은 토큰을 다른 회원이 등록하면 그 회원으로 옮긴다 |
+| `GET/PUT /alerts` | 알림 설정 — 켬/끔 · 평년보다 몇 % 싸면 알릴지 (5~50, 기본 켬 · 10%). 발송은 3단계 |
 
 ---
 
@@ -237,6 +266,7 @@ PostgreSQL 18 (`docker compose` 의 `db` 서비스). 처음 모양은 **`databas
 | `TBL_USER` | 회원. 아이디 · scrypt 비밀번호 해시 · 닉네임 |
 | `TBL_USER_SESSION` | 로그인 세션. 쿠키 토큰의 SHA-256 · 만료 시각. 회원을 지우면 같이 지워진다 |
 | `TBL_CART_ITEM` | 장바구니. 회원을 지우면 같이 지워진다 |
+| `TBL_PUSH_DEVICE` · `TBL_ALERT_SETTING` | 앱 알림 받을 기기(FCM 토큰 · 플랫폼 · 앱 버전) · 회원별 알림 설정 (마이그레이션 008). 회원을 지우면 같이 지워진다 |
 
 **평소에는 아무것도 안 해도 된다.** 작업 스케줄러가 매일 17:30 에 `collector/upsert.py` 를 돌린다.
 손으로 돌릴 일이 있으면:
@@ -326,7 +356,7 @@ Get-Content logs\fetch.log -Tail 20 -Encoding UTF8
 
 ```
 project_nongsdak/
-├── backend/                     FastAPI 서버 — app.py(라우트) db.py(조회) auth.py(로그인) cart.py(장바구니)
+├── backend/                     FastAPI 서버 — app.py(라우트) db.py(조회) auth.py(로그인 · 탈퇴) cart.py(장바구니) app_api.py(앱 전용)
 │                                api_v1.py(공개 API · 호출 제한 · 사용량) apikeys.py(API 키)
 ├── frontend/                    화면 — index.html · auth.js/css · cart.js/css · 이미지. 주소는 /static/...
 ├── collector/                   KAMIS 수집 — kamis.py(API 호출) loader.py(변환 · CSV 전체 적재)
@@ -371,5 +401,7 @@ PostgreSQL 18.7 · Docker 이미지는 `python:3.11.18-slim-bookworm` 기반 · 
 - 2026-11 — Oracle XE → PostgreSQL (v2) · 컨테이너화 · CI/CD · AWS Lightsail 배포 · 백업과 복원 시험 · 모니터링
 - 2026-11 — 예측 모델 서빙 · 매주 재학습 · 챔피언/도전자 게이트 · 롤백 (v2.4.0 ~ v2.8.0)
 
-다음 단계는 **더 긴 예측(몇 달)** 과 **품목별 모델**, 운영 쪽으로는 **보안 로그 · 로그인 시도 제한**이다.
+- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) (v2.9.0 ~ v2.10.0)
+
+다음 단계는 **안드로이드 앱(Flutter)** ([docs/앱_계획.md](docs/앱_계획.md)), 예측 쪽으로는 **더 긴 예측(몇 달)** 과 **품목별 모델**, 운영 쪽으로는 **보안 로그**다.
 날짜별 기록과 결정 근거는 [WORKLOG.md](docs/WORKLOG.md) 에 있다.

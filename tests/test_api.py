@@ -192,3 +192,45 @@ def test_metrics_skips_health_and_itself(client, monkeypatch):
     client.get("/metrics")
     lines = _metric_lines(client, "http_requests_total")
     assert not any('handler="/api/health"' in s or 'handler="/metrics"' in s for s in lines), lines
+
+
+def test_privacy_page_served(client):
+    r = client.get("/privacy")
+    assert r.status_code == 200 and "개인정보처리방침" in r.text
+    # 모으는 것 · 보관 · 탈퇴 방법 · 문의처가 빠지지 않게
+    for word in ["모으는 정보", "보관 기간", "회원 탈퇴", "문의처", "30일"]:
+        assert word in r.text, word
+
+
+def test_delete_account_needs_login(client):
+    assert client.request("DELETE", "/api/auth/me", json={"password": "x"}).status_code == 401
+
+
+def test_app_config_skips_version_check(client, monkeypatch):
+    monkeypatch.setattr(app_module.config, "MIN_APP_VERSION", "2.0.0")
+    monkeypatch.setattr(app_module.config, "LATEST_APP_VERSION", "2.1.0")
+    r = client.get("/api/app/v1/config", headers={"X-App-Version": "1.0.0"})
+    assert r.status_code == 200
+    assert r.json() == {"api": "app/v1", "server_version": app_module.config.APP_VERSION,
+                        "min_app_version": "2.0.0", "latest_app_version": "2.1.0"}
+
+
+def test_old_app_gets_426(client, monkeypatch):
+    monkeypatch.setattr(app_module.config, "MIN_APP_VERSION", "2.0.0")
+    r = client.get("/api/app/v1/products", headers={"X-App-Version": "1.9.9"})
+    assert r.status_code == 426 and r.headers["X-Min-App-Version"] == "2.0.0"
+    assert client.get("/api/app/v1/products", headers={"X-App-Version": "2.0.0"}).status_code == 200
+
+
+def test_app_products_shape_is_fixed(client):
+    r = client.get("/api/app/v1/products?market=wholesale").json()
+    assert r["market"] == "wholesale"
+    (it,) = r["items"]
+    assert set(it) == {"item_code", "item_name", "category", "default_kind", "kinds"}
+
+
+def test_app_private_routes_need_login(client):
+    device = {"token": "fcm-token-0123456789", "platform": "android"}
+    for method, path, body in [("GET", "/api/app/v1/cart", None), ("GET", "/api/app/v1/auth/me", None),
+                               ("GET", "/api/app/v1/alerts", None), ("PUT", "/api/app/v1/devices", device)]:
+        assert client.request(method, path, json=body).status_code == 401, path

@@ -21,7 +21,7 @@ import config
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "database" / "schema.sql"
 MIGRATIONS = sorted((ROOT / "database" / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
-TABLES = ["TBL_MODEL_RUN", "TBL_PRICE_FORECAST", "TBL_INGEST_LOG", "TBL_WEATHER_DAILY", "TBL_WEATHER_STATION", "TBL_CPI_MONTHLY",
+TABLES = ["TBL_PUSH_DEVICE", "TBL_ALERT_SETTING", "TBL_MODEL_RUN", "TBL_PRICE_FORECAST", "TBL_INGEST_LOG", "TBL_WEATHER_DAILY", "TBL_WEATHER_STATION", "TBL_CPI_MONTHLY",
           "TBL_FCST_RAW", "TBL_FCST_MID_TA", "TBL_FCST_MID_LAND",
           "TBL_BACKFILL_JOB", "TBL_API_USAGE_DAILY", "TBL_API_KEY",
           "TBL_CART_ITEM", "TBL_USER_SESSION", "TBL_USER",
@@ -70,6 +70,7 @@ def pg_db(pg_test_db):
         db._products_cache.clear()          # 품목 목록 60초 캐시가 앞 시험 값을 들고 있지 않게
         app_module.api_v1._items_cache.clear()
         app_module.api_v1.limiter.reset()   # 호출 제한 카운터도 시험마다 새로
+        app_module.auth.guard.reset()       # 로그인 시도 제한도
         yield conn
     if db._pool is not None:                # 시험 DB 를 가리키던 풀은 닫는다
         db._pool.close()
