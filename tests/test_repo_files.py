@@ -44,7 +44,7 @@ def _node_check(path):
 
 
 @needs_node
-@pytest.mark.parametrize("name", ["auth.js", "cart.js", "developers.js", "forecast.js"])
+@pytest.mark.parametrize("name", ["auth.js", "cart.js", "developers.js", "forecast.js", "pwa.js", "sw.js"])
 def test_frontend_js_syntax(name):
     _node_check(ROOT / "frontend" / name)
 
@@ -60,6 +60,54 @@ def test_inline_scripts_syntax(tmp_path, page):
         f = tmp_path / f"inline_{i}.js"
         f.write_text(code, encoding="utf-8")
         _node_check(f)
+
+
+# ── 앱처럼 쓰기 (PWA) — 서비스 워커 캐시 규칙 · 설치 정보 ─────────────────────
+# 서비스 워커는 브라우저 안에서만 돌아 파이썬 시험으로 돌려 볼 수 없다. 규칙을 글자로 확인한다.
+
+def _sw_list(name):
+    js = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
+    m = re.search(rf"const {name} = \[(.*?)\];", js, re.S)
+    assert m, f"sw.js 에 {name} 목록이 없다"
+    return re.findall(r"'([^']+)'", m.group(1))
+
+
+def test_sw_never_caches_personal_data():
+    """로그인 · 장바구니 · API 키 · 공개 API 응답은 기기에 남기지 않는다 — 공용 기기 · 로그아웃 뒤에도 보이면 안 된다."""
+    data = _sw_list("DATA")
+    assert data, "DATA 가 비었다"
+    for p in data:
+        assert p.startswith("/api/"), p
+        assert not p.startswith(("/api/auth", "/api/cart", "/api/keys", "/api/v1", "/api/health")), p
+
+
+def test_sw_shell_files_exist():
+    """설치 때 미리 받는 파일이 하나라도 없으면 설치(addAll)가 통째로 실패한다."""
+    for p in _sw_list("SHELL"):
+        if p == "/":
+            continue
+        assert p.startswith("/static/"), p
+        assert (ROOT / "frontend" / p.removeprefix("/static/")).is_file(), p
+
+
+def _png_size(path):
+    head = path.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} 이 PNG 가 아니다"
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def test_manifest_icons_exist_with_declared_sizes():
+    m = json.loads((ROOT / "frontend" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert m["start_url"] == "/" and m["scope"] == "/" and m["display"] == "standalone"
+    purposes = set()
+    for icon in m["icons"]:
+        f = ROOT / "frontend" / icon["src"].removeprefix("/static/")
+        w, h = map(int, icon["sizes"].split("x"))
+        assert _png_size(f) == (w, h), icon["src"]
+        purposes.add(icon["purpose"])
+    sizes = {i["sizes"] for i in m["icons"]}
+    assert {"192x192", "512x512"} <= sizes and "maskable" in purposes     # 안드로이드 설치 조건
+    assert _png_size(ROOT / "frontend" / "icons" / "apple-touch-icon.png") == (180, 180)
 
 
 # ── 서버 설정 — Caddyfile · 모니터링 (docs/MONITORING.md) ──────────────────

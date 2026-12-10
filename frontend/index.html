@@ -6,9 +6,15 @@
 <title>농스닥 — 오늘의 장바구니 시세</title>
 <!-- 탭 아이콘은 가로형 로고 대신 왼쪽 아이콘 부분만 정사각형으로 잘라 쓴다 -->
 <link rel="icon" type="image/png" href="/static/favicon.png">
+<!-- 앱처럼 쓰기 (PWA) — 설치 정보 · 아이폰 홈 화면 아이콘 · 상단 색. 서비스 워커는 /static/pwa.js 가 등록한다 -->
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#3f7a22">
+<meta name="apple-mobile-web-app-title" content="농스닥">
 <link rel="stylesheet" href="/static/auth.css">
 <link rel="stylesheet" href="/static/cart.css">
 <link rel="stylesheet" href="/static/forecast.css">
+<link rel="stylesheet" href="/static/pwa.css">
 <style>
 /* ── 디자인 토큰 ──────────────────────────────────────────────────────
    처음엔 모노톤(검정 · 흰색 · 회색) + 라임 강조였고, 지금은 그 위에 파스텔 연두를 덮어 쓴다 (아래 '색 — 파스텔 연두').
@@ -676,6 +682,8 @@ try{
           <path d="M5.5 5.5 8 2l2.5 3.5" stroke-linecap="round"/></svg>
         장바구니<b class="n" hidden>0</b>
       </button>
+      <!-- 앱 설치. 브라우저가 설치할 수 있다고 알려 줄 때만 보인다 (/static/pwa.js) -->
+      <button class="authbtn installbtn" type="button" id="installbtn" hidden>앱 설치</button>
       <!-- 공개 API 소개 · 키 발급 (/developers) -->
       <a class="authbtn apilink" href="/developers" title="농스닥 공개 API — 키 발급 · 문서">API</a>
       <!-- 로그인 · 회원가입 버튼. 내용은 /static/auth.js 가 그린다 -->
@@ -2108,5 +2116,6 @@ loadMarket();
 <script src="/static/auth.js"></script>
 <!-- 장바구니는 auth.js 의 window.nongsdaqAuth 를 쓰므로 그 다음에 불러온다 -->
 <script src="/static/cart.js"></script>
+<script src="/static/pwa.js"></script>
 </body>
 </html>

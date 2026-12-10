@@ -105,6 +105,26 @@ def test_frontend_files_are_served(client):
     assert r.status_code == 200 and "/static/developers.js" in r.text and "/static/auth.js" in r.text
 
 
+def test_service_worker_served_from_root_with_version(client):
+    """서비스 워커는 루트(/sw.js)에서 — 그래야 사이트 전체를 다룬다. 버전이 들어가야 배포 때 옛 캐시를 지운다."""
+    r = client.get("/sw.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/javascript")
+    assert r.headers["cache-control"] == "no-cache"
+    assert "__VERSION__" not in r.text and f"const VERSION = '{app_module.config.APP_VERSION}'" in r.text
+
+
+def test_manifest_and_icons_served(client):
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+    for icon in r.json()["icons"]:
+        assert client.get(icon["src"]).status_code == 200, icon["src"]
+    for path in ["/static/pwa.js", "/static/pwa.css", "/static/icons/apple-touch-icon.png"]:
+        assert client.get(path).status_code == 200, path
+    html = client.get("/").text
+    assert 'rel="manifest" href="/manifest.webmanifest"' in html and "/static/pwa.js" in html
+
+
 def test_health_ok(client, monkeypatch):
     monkeypatch.setattr(db, "_query", lambda *a, **k: [{"ok": 1}])
     monkeypatch.setattr(app_module.model_status, "status", lambda: {"status": "ok", "model": {}})

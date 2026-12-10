@@ -1,0 +1,16 @@
+/* 앱처럼 쓰기 (pwa.js) — 오프라인 띠 · 아이폰 설치 안내. 색은 index.html 의 토큰을 그대로 쓴다. */
+.installbtn[hidden]{display:none}
+
+.offbar{position:sticky;top:0;z-index:60;display:flex;gap:12px;align-items:center;justify-content:center;
+  padding:8px 14px;font-size:13.5px;background:var(--brand-deep,#e3f2d0);color:var(--ink,#111);
+  border-bottom:1px solid var(--line,#ddd)}
+.offbar button{font:inherit;font-size:13px;padding:4px 12px;border-radius:16px;cursor:pointer;
+  border:1px solid var(--brand,#3f7a22);background:var(--brand,#3f7a22);color:var(--on-brand,#fff)}
+
+.ioshint{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:70;
+  display:flex;gap:10px;align-items:center;padding:12px 14px;font-size:13.5px;line-height:1.5;border-radius:14px;
+  background:var(--card,#fff);color:var(--ink,#111);border:1px solid var(--line,#ddd);
+  box-shadow:0 6px 24px rgba(0,0,0,.12)}
+.ioshint span{flex:1}
+.ioshint button{font:inherit;font-size:13px;padding:4px 10px;border-radius:12px;cursor:pointer;
+  border:1px solid var(--line,#ddd);background:transparent;color:inherit}
