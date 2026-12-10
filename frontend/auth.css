@@ -3,8 +3,11 @@
 /* 오른쪽 위 — 로그인 버튼과 테마 버튼을 나란히 */
 .topright{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;flex:none}
 .authbox{display:flex;gap:8px;align-items:center}
-.authbox .who{font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.authbox .who{font:inherit;font-size:13.5px;color:var(--ink2);white-space:nowrap;background:none;border:0;
+  padding:4px 2px;cursor:pointer;max-width:12em;overflow:hidden;text-overflow:ellipsis}
 .authbox .who b{color:var(--ink)}
+.authbox .who:hover b{text-decoration:underline}
+.authbox .who:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 .authbtn{font:inherit;font-size:13.5px;padding:8px 14px;border-radius:20px;cursor:pointer;
   border:1px solid var(--line);background:var(--card);color:var(--ink2);white-space:nowrap}
 .authbtn:hover{color:var(--ink);border-color:var(--muted)}
@@ -45,6 +48,18 @@ a.authbtn{text-decoration:none;display:inline-flex;align-items:center}
 .authdlg .submit:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .authdlg .note{margin:0;font-size:12.5px;color:var(--muted);text-align:center}
 
+/* 내 계정 · 탈퇴 */
+.authdlg .acc-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.authdlg .acc-who{margin:0;font-size:14.5px;color:var(--ink2);min-width:0;overflow-wrap:anywhere}
+.authdlg .danger-h{margin:6px 0 0;font-size:15px;color:var(--up)}
+.authdlg .note.left{text-align:left}
+.authdlg label.check{flex-direction:row;align-items:center;gap:8px;font-size:13.5px;color:var(--ink2)}
+.authdlg label.check input{width:18px;height:18px;padding:0}
+.authdlg .submit.danger{background:var(--up)}
+.authdlg .note a{color:var(--muted)}
+
 @media (max-width:560px){
-  .authbox .who{display:none}
+  /* 좁은 화면에서는 닉네임 하나만 — 눌러서 여는 '내 계정' 에 로그아웃 · 탈퇴가 있다 */
+  .authbox .who{max-width:6em}
+  .authbox .authbtn[data-act=logout]{display:none}
 }

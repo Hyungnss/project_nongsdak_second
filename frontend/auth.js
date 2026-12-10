@@ -9,6 +9,8 @@
 //   nongsdaqAuth.open('login')   로그인 팝업 열기 ('signup' 이면 회원가입)
 //   await nongsdaqAuth.require() 로그인 안 했으면 팝업을 띄우고, 로그인하면 user 를 돌려준다
 //                                (닫아 버리면 null)
+//
+// 로그인한 뒤 닉네임을 누르면 '내 계정' 팝업 — 회원 탈퇴 (비밀번호 한 번 더, DELETE /api/auth/me).
 (() => {
   const box = document.getElementById('authbox');
   if(!box) return;
@@ -26,9 +28,9 @@
     if(u){ waiting.forEach(r => r(u)); waiting = []; }
   }
 
-  async function post(path, body){
+  async function post(path, body, method){
     const r = await fetch('/api/auth/' + path, {
-      method: 'POST',
+      method: method || 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body || {}),
     });
@@ -45,7 +47,8 @@
   function paint(){
     if(user){
       box.innerHTML =
-        `<span class="who"><b>${esc(user.nickname)}</b>님</span>` +
+        `<button class="who" type="button" data-act="account" title="내 계정 · 회원 탈퇴">` +
+        `<b>${esc(user.nickname)}</b>님</button>` +
         `<button class="authbtn" type="button" data-act="logout">로그아웃</button>`;
     }else{
       box.innerHTML =
@@ -56,13 +59,15 @@
   box.addEventListener('click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if(act === 'login' || act === 'signup') open(act);
-    if(act === 'logout'){
-      try{ await post('logout'); }catch(err){}
-      // 같은 기기를 다음 사람이 쓸 수 있으니 써 두었던 입력도 비운다
-      clearForm();
-      setUser(null);
-    }
+    if(act === 'account') openAccount();
+    if(act === 'logout') logout();
   });
+  async function logout(){
+    try{ await post('logout'); }catch(err){}
+    // 같은 기기를 다음 사람이 쓸 수 있으니 써 두었던 입력도 비운다
+    clearForm();
+    setUser(null);
+  }
 
   // ── 팝업 ────────────────────────────────────────────────────────────
   const dlg = document.createElement('dialog');
@@ -176,6 +181,64 @@
       errEl.textContent = err.message;
     }finally{
       submitBtn.disabled = false;
+    }
+  });
+
+  // ── 내 계정 · 회원 탈퇴 ─────────────────────────────────────────────
+  const acc = document.createElement('dialog');
+  acc.className = 'authdlg';
+  acc.innerHTML = `
+    <form method="dialog" novalidate>
+      <div class="hd">
+        <h2>내 계정</h2>
+        <button class="x" type="button" data-close aria-label="닫기">×</button>
+      </div>
+      <div class="acc-row"><p class="acc-who"></p>
+        <button class="authbtn" type="button" data-acc-logout>로그아웃</button></div>
+      <h3 class="danger-h">회원 탈퇴</h3>
+      <p class="note left">장바구니 · API 키 · 알림 설정이 <b>모두 바로 지워지고 되돌릴 수 없어요.</b>
+        시세는 탈퇴한 뒤에도 로그인 없이 볼 수 있어요.</p>
+      <label>비밀번호 확인
+        <input name="password" type="password" maxlength="64" autocomplete="current-password" required>
+      </label>
+      <label class="check"><input name="sure" type="checkbox"> 위 내용을 확인했어요</label>
+      <p class="err" role="alert"></p>
+      <button class="submit danger" type="submit">탈퇴하기</button>
+      <p class="note"><a href="/privacy">개인정보처리방침</a></p>
+    </form>`;
+  document.body.appendChild(acc);
+  const accForm = acc.querySelector('form');
+  const accErr = acc.querySelector('.err');
+  const accBtn = acc.querySelector('.submit');
+
+  function openAccount(){
+    if(!user) return;
+    accForm.reset();
+    accErr.textContent = '';
+    acc.querySelector('.acc-who').innerHTML = `<b>${esc(user.nickname)}</b> · 아이디 ${esc(user.login_id)}`;
+    if(!acc.open) acc.showModal();
+    accForm.password.focus();
+  }
+  acc.querySelector('[data-close]').addEventListener('click', () => acc.close());
+  acc.querySelector('[data-acc-logout]').addEventListener('click', () => { acc.close(); logout(); });
+  acc.addEventListener('click', e => { if(e.target === acc) acc.close(); });
+  accForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if(!accForm.password.value){ accErr.textContent = '비밀번호를 입력해 주세요'; return; }
+    if(!accForm.sure.checked){ accErr.textContent = '확인란에 표시해 주세요'; return; }
+    accBtn.disabled = true;
+    accErr.textContent = '';
+    try{
+      await post('me', {password: accForm.password.value}, 'DELETE');
+      accForm.reset();
+      acc.close();
+      clearForm();
+      setUser(null);
+      alert('탈퇴했어요. 그동안 써 주셔서 고마워요.');
+    }catch(err){
+      accErr.textContent = err.message;
+    }finally{
+      accBtn.disabled = false;
     }
   });
 

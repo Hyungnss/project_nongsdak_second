@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import api_v1  # noqa: E402
 import apikeys  # noqa: E402
+import app_api  # noqa: E402
 import forecast  # noqa: E402
 import auth  # noqa: E402
 import cart  # noqa: E402
@@ -90,6 +91,9 @@ app.include_router(cart.router)
 app.include_router(apikeys.router)
 # 가격 예측 (/api/forecast). 화면용 — collector/predict.py 가 매일 만든 예측을 꺼낸다 (TBL_PRICE_FORECAST).
 app.include_router(forecast.router)
+# 앱 전용 API (/api/app/v1/*). Flutter 앱이 부른다 — 응답 모양 고정 · 더하기만 · Bearer 토큰 (app_api.py)
+app.include_router(app_api.config_router)
+app.include_router(app_api.router)
 # 공개 API (/api/v1/*). API 키로 부른다. 문서는 /api/v1/docs
 app.mount("/api/v1", api_v1.v1)
 
@@ -200,6 +204,12 @@ def service_worker():
 def manifest():
     return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json",
                         headers=NO_CACHE)
+
+
+@app.get("/privacy")
+def privacy():
+    """개인정보처리방침 (frontend/privacy.html). 스토어 등록에 주소가 필요하다."""
+    return FileResponse(STATIC_DIR / "privacy.html")
 
 
 @app.get("/developers")

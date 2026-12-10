@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개인정보처리방침 — 농스닥</title>
+<meta name="description" content="농스닥이 모으는 개인정보와 보관 · 파기 방법">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<meta name="theme-color" content="#3f7a22">
+<style>
+/* 메인 화면과 같은 색 · 다크 모드 키(nongsdaq-theme). 이 페이지는 스크립트 없이도 읽혀야 한다 (스토어 심사). */
+:root{color-scheme:light;--bg:#fbfdf7;--card:#fff;--ink:#1d2417;--ink2:#4a5442;--muted:#7a8471;
+  --line:#e3e8dc;--brand:#3f7a22}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f120d;--card:#181c15;--ink:#f2f5ee;--ink2:#c5ccbd;
+  --muted:#8e9887;--line:#2c3327;--brand:#7fbf55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.7;
+  font-family:system-ui,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 20px 56px}
+a{color:var(--brand)}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:18px;margin:32px 0 8px;padding-top:16px;border-top:1px solid var(--line)}
+p,li{color:var(--ink2)}
+.meta{color:var(--muted);font-size:14px;margin:0 0 20px}
+.home{display:inline-block;margin-bottom:18px;font-size:14px;text-decoration:none}
+table{width:100%;border-collapse:collapse;font-size:14.5px;background:var(--card);border:1px solid var(--line)}
+th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line)}
+th{color:var(--ink);font-weight:700;white-space:nowrap}
+td{color:var(--ink2)}
+.scroll{overflow-x:auto}
+</style>
+<script>
+try{var t=localStorage.getItem('nongsdaq-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}
+</script>
+</head>
+<body>
+<main>
+<a class="home" href="/">← 농스닥 시세 화면</a>
+<h1>개인정보처리방침</h1>
+<p class="meta">시행일 2026년 12월 10일 · 농스닥 웹(hyungnss.eta.pyhub.kr)과 농스닥 앱에 함께 적용됩니다.</p>
+
+<p>농스닥은 KAMIS 농축수산물 가격을 보여 주는 개인 운영 서비스입니다. <b>시세는 회원가입 없이 볼 수 있고</b>,
+개인정보는 장바구니처럼 '내 것'을 저장하는 기능을 쓸 때만, 그 기능에 꼭 필요한 만큼만 받습니다.</p>
+
+<h2>1. 모으는 정보와 쓰는 곳</h2>
+<div class="scroll"><table>
+<tr><th>정보</th><th>언제</th><th>쓰는 곳</th></tr>
+<tr><td>아이디 · 닉네임</td><td>회원가입</td><td>로그인, 화면에 이름 표시</td></tr>
+<tr><td>비밀번호</td><td>회원가입</td><td>로그인 확인. <b>원문은 저장하지 않고</b> 되돌릴 수 없는 해시(scrypt)만 둡니다</td></tr>
+<tr><td>가입 · 마지막 로그인 시각</td><td>가입 · 로그인</td><td>계정 관리</td></tr>
+<tr><td>로그인 세션</td><td>로그인</td><td>로그인 유지. 토큰 원문이 아닌 해시(SHA-256)만 둡니다</td></tr>
+<tr><td>장바구니 품목 · 수량</td><td>장바구니 사용</td><td>장바구니 합계와 가격 변화 계산</td></tr>
+<tr><td>API 키(해시) · 하루 호출 수</td><td>공개 API 키 발급</td><td>API 인증, 호출 한도</td></tr>
+<tr><td>알림 기기 토큰 · 기기 종류(안드로이드/아이폰) · 앱 버전 · 알림 설정</td><td>앱에서 알림을 켤 때</td><td>장바구니 품목 가격 알림 보내기</td></tr>
+<tr><td>접속 IP · 요청 주소 · 시각</td><td>모든 접속 (자동)</td><td>오류 확인, 로그인 시도 제한(비밀번호를 잇달아 틀린 IP를 잠시 막기)</td></tr>
+</table></div>
+<p>이름 · 전화번호 · 이메일 · 위치 · 연락처는 받지 않습니다. 광고와 외부 분석 도구는 쓰지 않습니다.</p>
+
+<h2>2. 보관 기간과 파기</h2>
+<ul>
+<li><b>회원 정보 · 장바구니 · API 키 · 알림 기기 · 알림 설정</b>: 탈퇴할 때까지. 탈퇴하면 그 자리에서 함께 지웁니다.</li>
+<li><b>로그인 세션</b>: 웹 14일, 앱 60일이 지나거나 로그아웃하면 지웁니다.</li>
+<li><b>로그인 시도 기록(아이디 · IP)</b>: 파일이나 데이터베이스에 남기지 않고 서버 메모리에만 두며, 10분쯤 지나면 지웁니다.</li>
+<li><b>서버 접속 기록</b>: 서버 로그에 남으며, 30MB를 넘으면 오래된 것부터 지우고 새 버전을 배포할 때도 지웁니다.</li>
+<li><b>백업</b>: 장애에 대비해 데이터베이스를 매일 바깥에서 열 수 없는 저장소(AWS S3)에 백업하고 <b>30일 뒤 지웁니다</b>.
+  그래서 탈퇴한 정보도 최대 30일 동안 백업 파일에는 남아 있을 수 있으며, 복구 외의 용도로는 쓰지 않습니다.</li>
+</ul>
+
+<h2>3. 다른 곳에 주거나 맡기는 경우</h2>
+<p>개인정보를 다른 사람이나 회사에 <b>팔거나 주지 않습니다</b>. 서비스를 돌리기 위해 아래 회사의 시설을 씁니다.</p>
+<ul>
+<li>Amazon Web Services — 서버 · 데이터베이스 · 백업 보관</li>
+<li>Google Firebase Cloud Messaging — 앱 알림 전달 (앱에서 알림을 켠 경우, 기기 토큰과 알림 내용만)</li>
+</ul>
+
+<h2>4. 휴대폰 · 브라우저에 저장하는 것</h2>
+<ul>
+<li>로그인 쿠키(웹) · 로그인 토큰(앱 — 휴대폰의 안전한 저장소)</li>
+<li>화면 설정(밝게/어둡게) · 안내를 이미 봤는지 여부</li>
+<li>인터넷이 끊겨도 볼 수 있도록 받은 <b>시세</b>. 로그인 · 장바구니 · API 키 응답은 저장하지 않습니다.</li>
+</ul>
+
+<h2>5. 내 정보 보기 · 고치기 · 지우기</h2>
+<ul>
+<li>장바구니는 언제든 고치거나 비울 수 있습니다.</li>
+<li><b>회원 탈퇴</b>: 웹은 오른쪽 위 닉네임을 누른 뒤 '회원 탈퇴', 앱은 설정의 '회원 탈퇴'에서 비밀번호를 한 번 더 넣으면 바로 지워집니다.</li>
+<li>그 밖의 요청(열람 · 정정 · 처리 정지)은 아래 문의처로 보내 주시면 지체 없이 처리합니다.</li>
+</ul>
+
+<h2>6. 안전하게 지키는 방법</h2>
+<ul>
+<li>모든 통신은 HTTPS로 암호화합니다.</li>
+<li>비밀번호 · 로그인 토큰 · API 키는 원문을 저장하지 않고 해시만 둡니다.</li>
+<li>비밀번호를 잇달아 틀리면 그 아이디와 IP를 잠시 막습니다.</li>
+<li>데이터베이스는 인터넷에 열지 않습니다.</li>
+</ul>
+
+<h2>7. 문의처</h2>
+<p>개인정보 보호 책임자: 농스닥 운영자(개인)<br>
+문의: <a href="https://github.com/Hyungnss/project_nongsdak_second/issues">GitHub 이슈</a>
+— 개인정보가 담긴 내용은 이슈에 직접 적지 말고 '연락 요청'만 남겨 주세요.</p>
+<p>개인정보 침해 신고 · 상담은 개인정보침해신고센터(국번 없이 118, privacy.kisa.or.kr)에서도 받습니다.</p>
+
+<h2>8. 바뀔 때</h2>
+<p>이 방침을 바꾸면 시행 7일 전부터 이 페이지에 알립니다. 지난 판은 저장소의 기록(frontend/privacy.html)에 남습니다.</p>
+</main>
+</body>
+</html>

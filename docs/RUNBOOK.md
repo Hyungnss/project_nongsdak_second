@@ -109,6 +109,8 @@ docker compose exec collector python -m collector.train                       # 
 | 새 모델이 '챔피언보다 나쁨' 으로 배포 안 됨 | `SELECT model_version, score, blend_score, champion_version, champion_score, reason FROM tbl_model_run ORDER BY trained_at DESC LIMIT 4` | 지금 모델이 그대로 쓰인다 (서비스 영향 없음). 같은 방법이면 점수가 같아 걸리지 않으므로, 설정 · 입력(도매 특성 등)을 바꾼 배포라는 뜻 — 바꾼 방법이 최근 8주에서 지금보다 나빴다. 바꾼 쪽을 다시 검토하거나 그대로 둔다. 일부러 바꿔야 하면 rollback 처럼 `current.json` 을 손으로 옮긴다 (`collector.train rollback --to <버전>`) |
 | 예측이 blend 로 나옴 | `logs collector` 의 'LightGBM 예측 실패' · `collector.train status` | 모델 파일 문제면 rollback 또는 Actions > train 재학습. 볼륨이 지워졌으면 버킷 `models/` 에서 되살리거나 재학습 |
 | 메모리 부족 | `free -h` · `docker stats --no-stream` | 스왑 2GB 가 있다. 계속 모자라면 인스턴스 요금제를 올린다 |
+| 회원이 '비밀번호를 여러 번 틀렸어요' 로 로그인 못 함 (429) | 응답의 `Retry-After` | 정상 동작이다 — 아이디는 5분, IP 는 10분 뒤 풀린다. 급하면 `docker compose restart web` (메모리에서 세므로 재시작하면 풀린다) |
+| 옛 앱을 끊어야 함 (API 를 깨는 변경) | `curl -s https://<도메인>/api/app/v1/config` | 새 버전이 스토어에 퍼진 뒤 서버 `.env` 의 `MIN_APP_VERSION` 을 올리고 `docker compose up -d web`. 그보다 낮은 앱은 426 을 받고 업데이트 화면을 띄운다. 될 수 있으면 깨지 말고 `/api/app/v2` 를 새로 만든다 |
 
 ---
 
