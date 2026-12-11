@@ -1,4 +1,4 @@
-# 운영 모니터링 — Prometheus + Grafana
+# 운영 모니터링 — Prometheus + Grafana (+ Loki 기록 모아 보기)
 
 서버(AWS Lightsail)에서 **웹 요청 수 · 지연 · 오류율**과 **서버 CPU · 메모리 · 디스크**를 모아 보여 준다.
 서버용 덧씌움 파일(`docker-compose.prod.yml`)에만 들어 있어서, 배포하면 같이 뜬다. 이 PC 의 `docker compose up -d` 에는 없다.
@@ -9,6 +9,7 @@
                           └─ 그 밖       → web:8000
 
  prometheus 가 30초마다 내부망에서 긁는다:  web:8000/metrics · node-exporter:9100 · 자기 자신
+ fluent-bit 이 기록 파일을 읽어 loki 로:   caddy 접속 기록 · 보안 기록 ──▶ loki:3100 ◀── grafana
 ```
 
 | 서비스 | 이미지 | 하는 일 | mem_limit |
@@ -16,14 +17,16 @@
 | `prometheus` | `prom/prometheus:v3.16.0` | 지표를 모아 저장 (15일 · 많아야 1GB) | 256m |
 | `grafana` | `grafana/grafana:13.3.1` | 대시보드 (운영자 전용, 로그인 필요) | 256m |
 | `node-exporter` | `prom/node-exporter:v1.13.1` | 서버 CPU · 메모리 · 디스크를 내보냄 | 64m |
+| `loki` | `grafana/loki:3.7.11` | 접속 기록 · 보안 기록 저장 · 검색 (30일) — 아래 '기록 모아 보기' | 256m |
+| `fluent-bit` | `fluent/fluent-bit:5.2.1` | 기록 파일을 읽어 loki 로 보냄 | 64m |
 
-셋을 합쳐 많아야 **576MB**. 로컬에서 재 보니 prometheus 약 135MB · node-exporter 약 14MB 였고, grafana 는
+prometheus · grafana · node-exporter 셋을 합쳐 많아야 **576MB**, loki · fluent-bit 을 더하면 **896MB**. 로컬에서 재 보니 prometheus 약 135MB · node-exporter 약 14MB 였고, grafana 는
 `docker stats` 로는 한도(256MB) 가까이 보이지만 실제로 쓰는 힙은 110MB 남짓이다 — 나머지는 Go 가 늦게 돌려주는
 메모리(`GOMEMLIMIT=200MiB` 근처에서 GC 가 거둔다)와 내부 DB 파일 캐시라 모자라면 버려진다.
 grafana 는 처음 뜰 때 내부 DB 를 만드느라 1~2분 걸린다.
 한도를 넘으면 그 컨테이너만 죽고(`restart: unless-stopped`) 다시 뜬다 — 웹 · DB 는 영향이 없다.
 
-세 서비스 모두 **포트를 열지 않는다.** 바깥에서 들어오는 길은 caddy 의 `/grafana/` 하나뿐이다.
+모두 **포트를 열지 않는다.** 바깥에서 들어오는 길은 caddy 의 `/grafana/` 하나뿐이다.
 
 ---
 
@@ -94,6 +97,49 @@ prometheus 자체 화면(9090)은 바깥에 열지 않는다. 필요하면 내 P
 
 ---
 
+## 기록 모아 보기 — Loki
+
+caddy 접속 기록과 보안 기록(`backend/security_log.py`)을 grafana 에서 검색한다. 서버에 들어가 `log_report` 를 치지 않아도 된다.
+
+```
+ caddy ──▶ caddy_logs 볼륨 /var/log/caddy/access.log ─┐
+ web   ──▶ security_logs 볼륨 security-날짜.log ───────┼─▶ fluent-bit (읽기만) ──▶ loki ──▶ grafana
+                                                       └─▶ web 의 python -m backend.log_report (읽기만)
+```
+
+| | |
+|---|---|
+| 대시보드 | **농스닥 접속 · 보안 기록** (grafana → Dashboards → 농스닥). 원본 `monitoring/grafana/dashboards/logs.json` |
+| 보관 | **30일** — 원본 파일과 같다 (개인정보처리방침 `/privacy`). `monitoring/loki.yml` 의 `retention_period: 720h` |
+| 라벨 | `{job="caddy"}` · `{job="security", event="login_failed"}` 처럼 둘만. IP · 주소 · User-Agent 는 `\| json` 으로 꺼낸다 (라벨이 많으면 loki 가 느려진다) |
+| 읽은 자리 | `fluentbit_state` 볼륨. 다시 떠도 처음부터 읽지 않는다. 넘겨진 지난 파일(`.gz`)은 읽지 않는다 |
+| 메모리 | 로컬 측정 loki 약 90~150MB · fluent-bit 약 30MB. Grafana Alloy 는 같은 일에 약 130MB 를 써서 fluent-bit 을 골랐다 |
+
+| 칸 | 무엇을 |
+|---|---|
+| 요청 · 방문 IP · 프로그램 요청 · 로그인 실패 | 고른 기간 전체 숫자 |
+| 요청 · 상태별 / 보안 사건 | 시간에 따라. 4xx 가 튀면 없는 주소를 훑는 봇, login_failed 가 튀면 비밀번호 대입 |
+| 요청이 많은 IP · 프로그램으로 보이는 User-Agent | 누가 긁어 가는지. 봇 기준은 `backend/log_report.py` 와 같다 |
+| 없는 주소(404) · 실패 · 차단이 많은 IP | 취약점 훑기 · 대입 공격 |
+| 보안 기록 · 접속 기록 | 원본 줄. 위쪽 **검색** 칸에 IP · 주소 · 사건 이름을 넣으면 그 글자가 든 줄만 |
+
+Explore 에서 직접 (데이터 원본 **Loki**):
+
+```
+{job="caddy"} | json ip="request.client_ip" | ip="1.2.3.4"                     # 한 IP 의 요청
+{job="security", event="login_ok"} | json | user_no="12"                        # 한 회원이 어디서 로그인했나
+topk(10, sum by (uri) (count_over_time({job="caddy"} | json uri="request.uri" [1h])))   # 최근 1시간 많이 본 주소
+```
+
+| 증상 | 원인과 해결 |
+|---|---|
+| 기록 대시보드가 "No data" | `docker compose logs --tail 30 fluent-bit` · `docker compose logs --tail 30 loki`. 접속 기록 파일이 있는지 `docker compose exec web ls -l /logs/caddy` |
+| 오래된 줄이 안 보임 | loki 를 처음 띄운 날 이전 것은 넘겨진 `.gz` 파일에 있어 안 읽는다 → `python -m backend.log_report --days 30` |
+| 디스크 | `docker system df -v` 의 `nongsdak_loki_data`. 30일이 지나면 compactor 가 지운다 (2시간 늦게) |
+| 다시 다 읽히고 싶다 | `docker compose rm -sf fluent-bit loki` → `docker volume rm nongsdak_fluentbit_state nongsdak_loki_data` → 다시 배포 |
+
+---
+
 ## 지표가 나오는 곳 — `/metrics`
 
 `backend/app.py` 의 `prometheus-fastapi-instrumentator` 가 내보낸다.
@@ -135,7 +181,7 @@ prometheus 는 caddy 를 거치지 않고 docker 내부망에서 `web:8000/metri
 
 ```
 cd /srv/nongsdak
-docker compose ps prometheus grafana node-exporter      # 셋 다 Up 인지
+docker compose ps prometheus grafana node-exporter loki fluent-bit   # 모두 Up 인지
 docker compose logs --tail 50 grafana                   # 로그인 · 프로비저닝 오류
 docker compose logs --tail 50 prometheus                # 설정 오류 · 긁기 실패
 docker stats --no-stream                                # 컨테이너별 메모리 (MEM USAGE / LIMIT)
@@ -155,4 +201,5 @@ docker stats --no-stream                                # 컨테이너별 메모
 - 잠깐 끄기: `docker compose stop prometheus grafana node-exporter` (다음 배포 때 다시 뜬다).
 - 모아 둔 지표만 버리기: `docker compose rm -sf prometheus` 후 `docker volume rm nongsdak_prometheus_data`, 그리고 다시 배포.
   grafana 의 `grafana_data` 를 지우면 로그인 계정도 사라지고, 다음에 뜰 때 Secret 의 비밀번호로 새로 만들어진다.
-- 아예 빼려면 `docker-compose.prod.yml` 에서 세 서비스를, `Caddyfile` 에서 `/grafana/` 를 지운다.
+- 기록 모아 보기만 끄기: `docker compose stop loki fluent-bit` (원본 파일 · `log_report` 는 그대로).
+- 아예 빼려면 `docker-compose.prod.yml` 에서 서비스들을, `Caddyfile` 에서 `/grafana/` 를 지운다.

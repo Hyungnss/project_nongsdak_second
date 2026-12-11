@@ -110,12 +110,98 @@ docker compose exec collector python -m collector.train                       # 
 | 예측이 blend 로 나옴 | `logs collector` 의 'LightGBM 예측 실패' · `collector.train status` | 모델 파일 문제면 rollback 또는 Actions > train 재학습. 볼륨이 지워졌으면 버킷 `models/` 에서 되살리거나 재학습 |
 | 메모리 부족 | `free -h` · `docker stats --no-stream` | 스왑 2GB 가 있다. 계속 모자라면 인스턴스 요금제를 올린다 |
 | 회원이 '비밀번호를 여러 번 틀렸어요' 로 로그인 못 함 (429) | 응답의 `Retry-After` | 정상 동작이다 — 아이디는 5분, IP 는 10분 뒤 풀린다. 급하면 `docker compose restart web` (메모리에서 세므로 재시작하면 풀린다) |
-| 누가 긁어 가는지 · 공격이 의심됨 | `docker compose exec web python -m backend.log_report` (`--days 7` · `--ip <IP>`) | 접속 기록(caddy, 30일)과 보안 기록(30일)을 요약한다. 요청이 많은 IP · 봇 User-Agent · 없는 주소(404) 훑기 · 로그인 실패 IP. 막아야 하면 Caddyfile 에 `@blocked remote_ip <IP>` + `respond @blocked 403` 를 넣어 배포 (원본 파일: caddy_logs 볼륨 `access.log` · security_logs 볼륨 `security-날짜.log`) |
+| 누가 긁어 가는지 · 공격이 의심됨 | grafana **농스닥 접속 · 보안 기록** · `docker compose exec web python -m backend.log_report` (`--days 7` · `--ip <IP>`) | 아래 **5. 보안 사고 대응** |
 | 옛 앱을 끊어야 함 (API 를 깨는 변경) | `curl -s https://<도메인>/api/app/v1/config` | 새 버전이 스토어에 퍼진 뒤 서버 `.env` 의 `MIN_APP_VERSION` 을 올리고 `docker compose up -d web`. 그보다 낮은 앱은 426 을 받고 업데이트 화면을 띄운다. 될 수 있으면 깨지 말고 `/api/app/v2` 를 새로 만든다 |
 
 ---
 
-## 5. v2.3.0 배포 (2026-11-19 · 한 번만)
+## 5. 보안 사고 대응
+
+**순서는 언제나 같다: ① 막는다 → ② 기록을 지킨다 → ③ 범위를 본다 → ④ 되살린다 → ⑤ 적어 둔다.**
+막기 전에 원인을 다 알 필요는 없다. 기록(접속 · 보안 기록)은 30일 뒤 지워지므로, 사고면 그 전에 내려받아 둔다.
+
+### 어디서 보나
+
+| 무엇 | 어디 |
+|---|---|
+| 한눈에 | grafana → **농스닥 접속 · 보안 기록** 대시보드 ([MONITORING](MONITORING.md) '기록 모아 보기') |
+| 서버에서 요약 | `docker compose exec web python -m backend.log_report --days 7` · 한 IP 는 `--ip 1.2.3.4` |
+| 원본 | 접속 기록 `caddy_logs` 볼륨 `access.log` · 보안 기록 `security_logs` 볼륨 `security-YYYY-MM-DD.log` |
+| 보안 사건 이름 | `login_ok` · `login_failed`(`known_id` 가 false 면 없는 아이디) · `login_blocked` · `signup` · `account_deleted` · `api_key_created` · `api_key_revoked` · `api_key_invalid` · `api_limited` |
+
+**기록 지키기** (사고라고 판단하면 가장 먼저 — 30일이 지나면 사라진다):
+```
+cd /srv/nongsdak && d=/tmp/incident_$(date +%Y%m%d_%H%M) && mkdir -p $d
+docker compose cp caddy:/var/log/caddy $d/caddy
+docker compose cp web:/app/logs/security $d/security
+docker compose logs --no-color web > $d/web.log            # 배포하면 지워지는 프로그램 로그
+tar czf $d.tgz -C /tmp $(basename $d) && aws s3 cp $d.tgz s3://hyungnss-nongsdak/incident/
+```
+PC 로 가져오려면 PC 에서 `scp 'AWS_HG:/tmp/incident_*.tgz' .`. 다 끝나면 서버의 `/tmp` · 버킷 `incident/` 도 지운다 (개인정보가 들어 있다).
+
+### IP 막기 (공통)
+
+Lightsail 방화벽은 '허용' 목록만 있어 특정 IP 를 막을 수 없다 → caddy 에서 막는다. `Caddyfile` 의 사이트 블록 맨 위(`encode` 다음, `@metrics` 앞)에:
+```
+	@blocked remote_ip 1.2.3.4 5.6.7.0/24
+	handle @blocked {
+		abort
+	}
+```
+`handle` 은 적힌 순서대로 하나만 돌기 때문에 **맨 앞**이어야 한다. `abort` 는 응답 없이 연결을 끊는다 (로컬에서 확인함).
+- 급할 때: 서버의 `/srv/nongsdak/Caddyfile` 을 고치고 `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile` (끊김 없음).
+  **다음 배포가 저장소의 Caddyfile 로 덮어쓰므로** 같은 내용을 저장소에도 PR 로 넣는다.
+- 평소: 저장소에서 고쳐 PR → 태그 배포.
+- 풀 때는 그 줄을 지우고 같은 방법으로. 막은 IP · 날짜 · 이유를 아래 '사고 기록'에 남긴다.
+
+### 상황별
+
+| 상황 | 알아보는 법 | 할 일 |
+|---|---|---|
+| **누가 대량으로 긁어 감** (크롤링) | 대시보드 '요청이 많은 IP' · '프로그램으로 보이는 User-Agent'. `log_report --ip <IP>` 로 분당 요청 · 본 주소 | 검색 엔진 봇(Googlebot · Bingbot · Yeti(네이버))은 정상 — 막지 않는다. 시세를 통째로 가져가는 스크립트면 공개 API(`/developers`, 하루 한도 있음)를 쓰라는 뜻으로 막는다. 사이트가 느려질 만큼이면 바로 'IP 막기' |
+| **취약점 훑기** (`/wp-login.php` · `/.env` · `/.git/` 404) | 대시보드 '없는 주소(404)' | 이 서비스에는 없는 주소라 404 로 끝난다 — 보통 할 일 없음. 같은 IP 가 수천 번이면 'IP 막기'. **2xx 로 끝난 이상한 주소가 있으면** 바로 확인 (그 주소가 실제로 무엇을 내주는지) |
+| **비밀번호 대입 공격** | '보안 사건' 의 `login_failed` · `login_blocked` 급증, '실패 · 차단이 많은 IP' | 아이디 5번 → 5분, IP 20번/10분 → 차단은 자동이다 (`auth.LoginGuard`). 한두 IP 면 'IP 막기'. 많은 IP 에서 오면(분산) 막기보다 **성공한 로그인**이 있는지 본다: `{job="security", event="login_ok"}` 에서 실패가 몰린 시간대 · IP → 있으면 아래 '계정 도용' |
+| **계정 도용 의심** (모르는 IP 의 `login_ok`, 회원 신고) | `{job="security"} \| json \| user_no="12"` — 그 회원의 로그인 IP · 시각 | ① 그 회원의 세션을 모두 끊는다 (아래 SQL) ② API 키도 폐기 ③ 비밀번호를 바꿀 화면이 아직 없다 → 회원에게 탈퇴 후 재가입을 안내하거나, 급하면 비밀번호 해시를 무작위로 바꿔 잠근다 (아래 SQL) ④ 그 회원의 장바구니 · 키 사용량에 이상한 변경이 있는지 |
+| **API 키 유출 · 남용** | '보안 사건' 의 `api_limited` 급증 (`key_no` 가 찍힌다), 키 주인 신고 | 키 주인이 `/developers` 에서 폐기하면 바로 끊긴다. 급하면 아래 SQL 로 폐기. 남용이 한 IP 면 'IP 막기'도 |
+| **서버 비밀값 유출** (`.env` · GitHub Secret 이 밖으로 나감) | 커밋 · 로그 · 스크린샷에 값이 보임 | 아래 '비밀값 바꾸기'. 저장소에 커밋됐으면 기록에서 지우는 것보다 **값을 바꾸는 게 먼저** (이미 복사됐다고 본다 — 공개 저장소) |
+| **서버 침입 의심** (모르는 프로세스 · 컨테이너 · SSH 로그인, 바뀐 파일) | `last -20` · `sudo journalctl -u ssh --since "-2d" \| grep Accepted` · `docker ps -a` · `ps aux --sort=-%cpu \| head` · `sudo ls -la /root/.ssh ~/.ssh` | ① Lightsail 콘솔에서 **스냅숏**부터 (증거 보존) ② 기록 지키기 ③ 침입이 확실하면 그 서버는 고치지 않고 **새 인스턴스로 옮긴다**: 새 서버 → runner 등록 → 백업에서 DB 복원(2장) → 모든 비밀값 바꾸기 → DNS 를 새 IP 로 → 옛 서버 정지 ④ 회원 정보가 나갔을 수 있으면 아래 '개인정보 유출' |
+
+자주 쓰는 SQL (`docker compose exec db psql -U nongsdak -d nongsdak`):
+```sql
+SELECT user_no, login_id, nickname, created_at, last_login_at FROM tbl_user WHERE login_id = '아이디';
+DELETE FROM tbl_user_session WHERE user_no = 12;                                   -- 웹 · 앱 로그인 모두 끊기
+UPDATE tbl_api_key SET revoked_at = now() WHERE user_no = 12 AND revoked_at IS NULL; -- 그 회원 키 모두 폐기
+UPDATE tbl_api_key SET revoked_at = now() WHERE key_no = 34;                        -- 키 하나만
+UPDATE tbl_user SET password_hash = 'locked$' || md5(random()::text) WHERE user_no = 12;  -- 로그인 잠금 (어떤 비밀번호도 맞지 않는다)
+```
+
+### 비밀값 바꾸기
+
+모두 GitHub → Settings → Secrets and variables → Actions 에 있고, 배포가 서버 `.env` 에 쓴다. 바꾼 뒤 **다시 배포**해야 서버에 들어간다 (Actions → deploy → 지금 버전으로 Run workflow).
+
+| 비밀값 | 바꾸는 법 |
+|---|---|
+| `KAMIS_CERT_KEY` · `KAMIS_CERT_ID` · `DATA_GO_KR_KEY` · `ECOS_KEY` | 각 사이트(KAMIS · 공공데이터포털 · 한국은행 ECOS)에서 재발급 → Secret 바꾸기 → 배포 |
+| `GRAFANA_ADMIN_PASSWORD` | Secret 바꾸기 + 서버에서 `docker compose exec grafana grafana cli admin reset-admin-password '새값'` (Secret 만 바꾸면 반영 안 됨 — MONITORING '처음 한 번') |
+| `DB_PASSWORD` | DB 는 바깥에 열려 있지 않아 급하지 않다. 바꾸려면 ① `docker compose exec db psql -U nongsdak -d nongsdak -c "ALTER USER nongsdak PASSWORD '새값'"` ② 곧바로 Secret 바꾸기 → 배포 (그 사이 1~2분 web · collector 가 새 연결을 못 맺는다) |
+| SSH 키 | Lightsail 콘솔 → 계정 → SSH 키에서 새 키, 서버 `~/.ssh/authorized_keys` 에서 옛 키 줄 지우기 |
+| 회원 세션 전체 (토큰 탈취 의심) | `TRUNCATE tbl_user_session;` — 모든 회원이 다시 로그인한다 |
+
+### 개인정보 유출
+
+회원 정보(아이디 · 닉네임 · 비밀번호 해시 · 장바구니)나 기록(IP)이 밖으로 나갔다고 판단되면 — 비밀번호는 원문이 없고 scrypt 해시라 바로 쓰이지는 않지만, 유출로 본다.
+- **72시간 안에** 회원에게 알린다. 회원 연락처를 받지 않으므로 사이트 첫 화면 · `/privacy` 에 공지한다 (무엇이 · 언제 · 어떻게 나갔는지, 한 일, 회원이 할 일 — 같은 비밀번호를 쓰는 다른 사이트의 비밀번호 바꾸기, 문의처).
+- 해킹처럼 밖에서 불법으로 접근해 나갔거나 1천 명 이상이면 개인정보보호위원회 · KISA 에도 72시간 안에 신고해야 한다 (개인정보 포털 privacy.go.kr, 상담 118). **기준은 그때 법령을 다시 확인한다.**
+- 막고 나서 할 것: 원인 고치기 → 모든 세션 끊기(`TRUNCATE tbl_user_session`) → 비밀값 바꾸기.
+
+### 사고 기록
+
+끝나면 [WORKLOG](WORKLOG.md) 에 남긴다: 언제 알았나 · 무엇이 일어났나 · 막은 것(IP · 키 · 세션) · 원인 · 다시 안 일어나게 바꾼 것.
+`Caddyfile` 에 막은 IP 는 이유와 날짜를 주석으로 함께 적는다.
+
+---
+
+## 6. v2.3.0 배포 (2026-11-19 · 한 번만)
 
 v2.3.0 은 평소보다 손이 더 간다: 마이그레이션 003 · 004, 로컬에서 받은 백필 약 110만 행 이전, 수집 작업이 1개에서 5개로.
 **순서가 중요하다** — 테이블(마이그레이션)이 생긴 뒤에 데이터를 옮긴다.

@@ -123,6 +123,7 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+      - loki
     # 실제로 쓰는 힙은 110MB 남짓 (로컬 측정). 한도 근처까지 차 보이는 것은 대부분 Go 가 늦게 돌려주는 메모리와
     # 내부 DB 파일 캐시라 버려도 된다. 넘으면 grafana 만 다시 뜬다.
     mem_limit: 256m
@@ -138,10 +139,42 @@ services:
       - /:/host:ro,rslave
     mem_limit: 64m
 
+  # ── 기록 모아 보기 (docs/MONITORING.md '기록 모아 보기') ───────────────────
+  # fluent-bit 이 caddy 접속 기록 · 보안 기록 파일을 읽어 loki 로 보내고, grafana 의 "농스닥 접속 · 보안 기록" 이 보여 준다.
+  # 보관은 원본 파일과 같은 30일 (monitoring/loki.yml — 개인정보처리방침 /privacy). 둘 다 포트를 열지 않는다.
+
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./monitoring/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    environment:
+      GOMEMLIMIT: 200MiB
+    # 로컬 측정 약 90~150MB (기록이 적을 때)
+    mem_limit: 256m
+
+  # Grafana Alloy 보다 메모리가 열 배쯤 적다 (로컬 측정 약 30MB · Alloy 약 130MB). 기록 폴더는 읽기만 한다.
+  fluent-bit:
+    image: fluent/fluent-bit:5.2.1
+    restart: unless-stopped
+    command: ["-c", "/fluent-bit/etc/fluent-bit.yml"]
+    volumes:
+      - ./monitoring/fluent-bit.yml:/fluent-bit/etc/fluent-bit.yml:ro
+      - caddy_logs:/logs/caddy:ro
+      - security_logs:/logs/security:ro
+      - fluentbit_state:/fluent-bit/state     # 어디까지 읽었는지 — 다시 떠도 처음부터 읽지 않는다
+    depends_on:
+      - loki
+    mem_limit: 64m
+
 volumes:
   caddy_data:
   caddy_config:
   caddy_logs:
   security_logs:
+  loki_data:
+  fluentbit_state:
   prometheus_data:
   grafana_data:
