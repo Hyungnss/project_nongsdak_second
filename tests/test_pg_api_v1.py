@@ -155,6 +155,8 @@ def test_markets_do_not_mix(client, pg_db):
 # ── 호출 제한 · 사용량 ────────────────────────────────────────────────────
 def test_rate_limit_per_minute_is_per_user(client, monkeypatch):
     monkeypatch.setitem(apikeys.PLANS, "free", {"per_minute": 3, "per_day": 100})
+    got = []
+    monkeypatch.setattr(app_module.api_v1.security_log, "_sinks", [got.append])
     _signup(client)
     a, b = _key(client, "a")["key"], _key(client, "b")["key"]
 
@@ -165,6 +167,11 @@ def test_rate_limit_per_minute_is_per_user(client, monkeypatch):
     r = client.get("/api/v1/items", headers={"X-API-Key": b})
     assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
     assert int(r.headers["Retry-After"]) >= 1
+    # 보안 기록에 남는다 — 키 원문 없이 키 번호로
+    assert [e["event"] for e in got][:3] == ["signup", "api_key_created", "api_key_created"]
+    ev = [e for e in got if e["event"] == "api_limited"]
+    assert len(ev) == 1 and ev[0]["code"] == "rate_limited" and isinstance(ev[0]["key_no"], int)
+    assert b not in str(ev)
 
 
 def test_daily_quota_survives_restart(client, pg_db, monkeypatch):

@@ -134,8 +134,30 @@ def test_caddy_routes_grafana_subpath():
     assert "uri strip_prefix" not in c      # grafana 가 /grafana 를 직접 받는다 (serve_from_sub_path)
 
 
+def test_caddy_access_log_drops_secrets_and_expires():
+    """접속 기록에 API 키 · 쿠키 · 토큰이 남지 않고, 30일(개인정보처리방침)이 지나면 지워져야 한다."""
+    c = _caddy_site_block()
+    log = re.search(r"\blog\s*\{(.*?)\n\t\}", c, re.S)
+    assert log, "Caddyfile 에 접속 기록(log)이 없다"
+    body = log.group(1)
+    for h in ("request>headers>X-Api-Key", "request>headers>Authorization", "request>headers>Cookie",
+              "resp_headers>Set-Cookie"):
+        assert re.search(re.escape(h) + r"\s+delete", body), f"{h} 를 지우지 않는다"
+    assert re.search(r"roll_keep_for\s+720h", body)
+    assert int(re.search(r"roll_keep\s+(\d+)\b", body).group(1)) >= 31     # 하루 한 파일 × 30일이 남을 만큼
+    assert "output file /var/log/caddy/access.log" in body
+
+
 def _prod_compose():
     return (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+
+
+def test_prod_keeps_logs_in_volumes_web_can_read():
+    text = _prod_compose()
+    assert "caddy_logs:/var/log/caddy" in text
+    assert "caddy_logs:/logs/caddy:ro" in text            # web 은 읽기만 (backend/log_report.py)
+    assert "security_logs:/app/logs/security" in text
+    assert "SECURITY_LOG_DIR: /app/logs/security" in text
 
 
 def test_prod_images_are_pinned():

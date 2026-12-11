@@ -151,9 +151,9 @@ def _session(user, token):
 
 
 @router.post("/auth/signup")
-def signup(body: SignupIn):
+def signup(body: SignupIn, request: Request):
     """가입하고 바로 토큰을 준다. 앱은 토큰을 안전한 저장소(Keystore)에 둔다."""
-    return _session(*auth.create_user(body.login_id, body.password, body.nickname, auth.APP_SESSION_DAYS))
+    return _session(*auth.create_user(body.login_id, body.password, body.nickname, auth.APP_SESSION_DAYS, request))
 
 
 @router.post("/auth/login")

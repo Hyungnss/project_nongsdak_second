@@ -4,6 +4,7 @@
 필드를 빼거나 이름을 바꾸면 이 시험이 깨져야 한다 (더하는 것은 괜찮다 — 그때 여기에도 더한다).
 """
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -240,3 +241,39 @@ def test_alert_settings_default_and_update(client, pg_db):
     assert c.put("/api/app/v1/alerts", headers=h, json={"enabled": False, "cheap_pct": 25}).status_code == 200
     assert c.get("/api/app/v1/alerts", headers=h).json() == {"enabled": False, "cheap_pct": 25}
     assert c.put("/api/app/v1/alerts", headers=h, json={"enabled": True, "cheap_pct": 90}).status_code == 422
+
+
+# ── 보안 기록 (backend/security_log.py) ──────────────────────────────────
+@pytest.fixture
+def sec_events(monkeypatch):
+    got = []
+    monkeypatch.setattr(app_module.auth.security_log, "_sinks", [got.append])
+    monkeypatch.setattr(app_module.auth.security_log, "_files", None)
+    return got
+
+
+def test_security_log_records_auth_events_without_secrets(client, pg_db, sec_events):
+    s = _app_login(client)                                         # 앱 가입
+    user_no = s["user"]["user_no"]
+    client.post("/api/auth/login", json={"login_id": "nobody_here", "password": "pw-secret-1"})
+    for _ in range(auth.guard.ID_FAILS):
+        client.post("/api/auth/login", json={"login_id": ACCT["login_id"], "password": "pw-secret-2"})
+    assert client.post("/api/auth/login", json={"login_id": ACCT["login_id"],
+                                                "password": ACCT["password"]}).status_code == 429
+    auth.guard.reset()
+    assert client.post("/api/auth/login", json={"login_id": ACCT["login_id"],
+                                                "password": ACCT["password"]}).status_code == 200
+    assert client.request("DELETE", "/api/auth/me", json={"password": ACCT["password"]}).status_code == 200
+    client.get("/api/v1/items", headers={"X-API-Key": "nsk_not-a-real-key"})
+
+    names = [e["event"] for e in sec_events]
+    assert names == ["signup", "login_failed"] + ["login_failed"] * auth.guard.ID_FAILS + \
+        ["login_blocked", "login_ok", "login_ok", "account_deleted", "api_key_invalid"]
+    unknown, known = sec_events[1], sec_events[2]
+    assert unknown["known_id"] is False and unknown["user_no"] is None    # 없는 아이디는 남기지 않는다
+    assert known["known_id"] is True and known["user_no"] == user_no
+    assert sec_events[-3]["purpose"] == "delete" and sec_events[-2]["user_no"] == user_no
+    assert all(e["ip"] == "testclient" for e in sec_events)
+    dump = json.dumps(sec_events, ensure_ascii=False)
+    for secret in ("nobody_here", "pw-secret", ACCT["password"], s["token"], "nsk_not-a-real-key"):
+        assert secret not in dump

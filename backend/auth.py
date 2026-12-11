@@ -41,6 +41,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import db
+import security_log
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -241,13 +242,18 @@ def too_many(e):
                         status_code=429, headers={"Retry-After": str(e.retry_after)})
 
 
-def check_password(request, login_id, password):
+def check_password(request, login_id, password, purpose="login"):
     """아이디 · 비밀번호가 맞으면 회원 행(USER_NO · LOGIN_ID · NICKNAME), 틀리면 None.
 
-    막혀 있으면 TooManyAttempts. 웹 로그인 · 앱 로그인 · 탈퇴가 같이 쓴다.
+    막혀 있으면 TooManyAttempts. 웹 로그인 · 앱 로그인 · 탈퇴(purpose="delete")가 같이 쓴다.
+    결과는 보안 기록에 남긴다 — 아이디 대신 회원 번호로 (없는 아이디는 남기지 않는다, security_log.py).
     """
     ip = client_ip(request)
-    guard.check(login_id, ip)
+    try:
+        guard.check(login_id, ip)
+    except TooManyAttempts as e:
+        security_log.event("login_blocked", request, purpose=purpose, retry_after=e.retry_after)
+        raise
     rows = db._query("""
         SELECT USER_NO, LOGIN_ID, NICKNAME, PASSWORD_HASH
         FROM   TBL_USER WHERE LOGIN_ID = %(id)s
@@ -256,12 +262,15 @@ def check_password(request, login_id, password):
     ok = verify_password(password, u["password_hash"] if u else _DUMMY_HASH)
     if not (u and ok):
         guard.failed(login_id, ip)
+        security_log.event("login_failed", request, purpose=purpose,
+                           user_no=int(u["user_no"]) if u else None, known_id=bool(u))
         return None
     guard.succeeded(login_id)
+    security_log.event("login_ok", request, purpose=purpose, user_no=int(u["user_no"]))
     return u
 
 
-def create_user(login_id, password, nickname, days=SESSION_DAYS):
+def create_user(login_id, password, nickname, days=SESSION_DAYS, request=None):
     """가입 · 세션 만들기. (회원 dict, 토큰 원문). 입력이 틀리면 HTTPException."""
     login_id = login_id.strip().lower()
     nickname = nickname.strip()
@@ -288,6 +297,7 @@ def create_user(login_id, password, nickname, days=SESSION_DAYS):
             raise HTTPException(409, "이미 사용 중인 아이디예요")
         token = _create_session(conn, user_no, days)
         conn.commit()
+    security_log.event("signup", request, user_no=user_no)
     return {"user_no": user_no, "login_id": login_id, "nickname": nickname}, token
 
 
@@ -317,12 +327,13 @@ def log_out(request):
 
 def delete_account(request, user, password):
     """비밀번호를 다시 확인하고 회원 행을 지운다 (딸린 자료는 CASCADE). 틀리면 403."""
-    if check_password(request, user["login_id"], password) is None:
+    if check_password(request, user["login_id"], password, purpose="delete") is None:
         # 401 이면 화면이 '로그아웃됨' 으로 읽는다. 로그인은 돼 있고 확인만 틀린 것이라 403
         raise HTTPException(403, "비밀번호가 올바르지 않아요")
     with db._init_pool().connection() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM TBL_USER WHERE USER_NO = %(u)s", {"u": user["user_no"]})
         conn.commit()
+    security_log.event("account_deleted", request, user_no=user["user_no"])
 
 
 # ── API ───────────────────────────────────────────────────────────────────
@@ -344,7 +355,7 @@ class DeleteIn(BaseModel):
 @router.post("/signup")
 def signup(body: SignupIn, request: Request, response: Response):
     """가입하고 바로 로그인 상태로 만든다."""
-    user, token = create_user(body.login_id, body.password, body.nickname)
+    user, token = create_user(body.login_id, body.password, body.nickname, request=request)
     _set_cookie(request, response, token)
     return user
 

@@ -110,6 +110,7 @@ docker compose exec collector python -m collector.train                       # 
 | 예측이 blend 로 나옴 | `logs collector` 의 'LightGBM 예측 실패' · `collector.train status` | 모델 파일 문제면 rollback 또는 Actions > train 재학습. 볼륨이 지워졌으면 버킷 `models/` 에서 되살리거나 재학습 |
 | 메모리 부족 | `free -h` · `docker stats --no-stream` | 스왑 2GB 가 있다. 계속 모자라면 인스턴스 요금제를 올린다 |
 | 회원이 '비밀번호를 여러 번 틀렸어요' 로 로그인 못 함 (429) | 응답의 `Retry-After` | 정상 동작이다 — 아이디는 5분, IP 는 10분 뒤 풀린다. 급하면 `docker compose restart web` (메모리에서 세므로 재시작하면 풀린다) |
+| 누가 긁어 가는지 · 공격이 의심됨 | `docker compose exec web python -m backend.log_report` (`--days 7` · `--ip <IP>`) | 접속 기록(caddy, 30일)과 보안 기록(30일)을 요약한다. 요청이 많은 IP · 봇 User-Agent · 없는 주소(404) 훑기 · 로그인 실패 IP. 막아야 하면 Caddyfile 에 `@blocked remote_ip <IP>` + `respond @blocked 403` 를 넣어 배포 (원본 파일: caddy_logs 볼륨 `access.log` · security_logs 볼륨 `security-날짜.log`) |
 | 옛 앱을 끊어야 함 (API 를 깨는 변경) | `curl -s https://<도메인>/api/app/v1/config` | 새 버전이 스토어에 퍼진 뒤 서버 `.env` 의 `MIN_APP_VERSION` 을 올리고 `docker compose up -d web`. 그보다 낮은 앱은 426 을 받고 업데이트 화면을 띄운다. 될 수 있으면 깨지 말고 `/api/app/v2` 를 새로 만든다 |
 
 ---

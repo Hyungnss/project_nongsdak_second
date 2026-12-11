@@ -210,6 +210,13 @@ jobs:
           done
           echo "/grafana : $g"
           [ "$g" = "200" ] || { echo "::error::grafana 가 응답하지 않습니다 ($g)"; exit 1; }
+          # 접속 기록(Caddyfile 의 log)이 쌓이고 web 이 읽을 수 있는지. 안 돼도 서비스는 멀쩡하니 경고만 한다.
+          # (2.10.0 이하로 되돌리는 배포에는 기록 설정이 없다)
+          if docker compose exec -T web test -s /logs/caddy/access.log 2>/dev/null; then
+            echo "접속 기록: OK ($(docker compose exec -T web wc -l /logs/caddy/access.log < /dev/null | awk '{print $1}')줄)"
+          else
+            echo "::warning::접속 기록(/logs/caddy/access.log)이 web 에서 보이지 않습니다 — Caddyfile log · caddy_logs 볼륨 확인"
+          fi
           docker compose ps
           echo "### 배포 완료 · $IMAGE · https://$SITE_DOMAIN" >> "$GITHUB_STEP_SUMMARY"
 

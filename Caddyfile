@@ -12,9 +12,33 @@
 #                 인터넷에서는 '없는 주소' 로 보이게 한다 (docs/MONITORING.md)
 #   /grafana/*  → grafana:3000 (운영자 전용 대시보드 — 로그인 필요, 익명 접근 꺼짐)
 #   그 밖       → web:8000
+#
+# 접속 기록 (log) — 누가 무엇을 얼마나 가져가는지 보려고 남긴다 (개인정보처리방침 /privacy 의 보관 기준)
+#   · caddy_logs 볼륨의 /var/log/caddy/access.log, 한 줄에 하나씩 JSON
+#   · 하루(또는 10MB)마다 새 파일로 넘기고 지난 파일은 gzip, 30일(720h)이 지난 파일은 지운다
+#   · 남는 것: 시각 · IP · 요청 주소 · 상태 · 걸린 시간 · User-Agent · Referer
+#     API 키 · 쿠키 · 로그인 토큰 헤더는 지우고 남긴다 (Authorization · Cookie 는 caddy 도 기본으로 가린다)
+#   · 요약: docker compose exec web python -m backend.log_report  (web 이 읽기 전용으로 붙인다)
 
 {$SITE_DOMAIN} {
 	encode zstd gzip
+
+	log {
+		output file /var/log/caddy/access.log {
+			mode 0644
+			roll_size 10MiB
+			roll_interval 24h
+			roll_keep 40
+			roll_keep_for 720h
+		}
+		format filter {
+			request>headers>X-Api-Key delete
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+			resp_headers>Set-Cookie delete
+			wrap json
+		}
+	}
 
 	@metrics path /metrics /metrics/* /grafana/metrics /grafana/metrics/*
 	handle @metrics {
