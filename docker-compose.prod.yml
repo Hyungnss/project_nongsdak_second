@@ -32,6 +32,12 @@ services:
       # web 은 바깥에 열려 있지 않아 caddy 만 말을 걸 수 있으므로 '*' 여도 안전하다.
       # (HTTPS 를 붙이면 로그인 쿠키의 Secure 가 이 값 덕분에 켜진다 — backend/auth.py)
       FORWARDED_ALLOW_IPS: "*"
+      # 보안 기록(로그인 실패 · 잠금 · 가입 · 탈퇴 · 잘못된 API 키) — 하루 한 파일, 30일 뒤 지운다 (backend/security_log.py)
+      SECURITY_LOG_DIR: /app/logs/security
+    volumes:
+      - security_logs:/app/logs/security
+      # caddy 의 접속 기록을 읽기만 한다 — python -m backend.log_report 가 요약한다
+      - caddy_logs:/logs/caddy:ro
     # 접속 기록(IP 포함)이 끝없이 쌓이지 않게 10MB × 3개로 돌린다 — 개인정보처리방침(/privacy)에 적은 보관 기준
     logging:
       driver: json-file
@@ -57,6 +63,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data          # 인증서 — 지우면 다시 받는다 (발급 횟수 제한이 있으니 지우지 않는다)
       - caddy_config:/config
+      - caddy_logs:/var/log/caddy # 접속 기록 (Caddyfile 의 log — 30일)
     depends_on:
       web:
         condition: service_healthy
@@ -134,5 +141,7 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  caddy_logs:
+  security_logs:
   prometheus_data:
   grafana_data:

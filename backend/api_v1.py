@@ -35,6 +35,7 @@ import apikeys
 import forecast as fc
 import config
 import db
+import security_log
 
 API_VERSION = "v1"
 SOURCE = "KAMIS 농산물유통정보 (한국농수산식품유통공사)"
@@ -194,12 +195,17 @@ def require_key(request: Request, response: Response):
         raise ApiError(401, "missing_api_key", "X-API-Key 헤더에 API 키를 넣어 주세요 (발급: /developers)")
     key = apikeys.find_active_key(raw.strip())
     if key is None:
+        security_log.event("api_key_invalid", request)
         raise ApiError(401, "invalid_api_key", "API 키가 올바르지 않거나 폐기됐어요")
 
     # 한도에 걸린 요청(429)도 사용량에 4xx 로 남도록 키를 먼저 적어 둔다.
     # 그래서 재시작 직후 DB 에서 읽는 '오늘 사용량' 에는 거절된 호출도 들어가 조금 엄하게 센다.
     request.state.key_no = key["key_no"]
-    headers = limiter.hit(key["user_no"], key["plan"], lambda: apikeys.calls_today(key["user_no"]))
+    try:
+        headers = limiter.hit(key["user_no"], key["plan"], lambda: apikeys.calls_today(key["user_no"]))
+    except ApiError as e:
+        security_log.event("api_limited", request, key_no=key["key_no"], user_no=key["user_no"], code=e.code)
+        raise
     response.headers.update(headers)
     return key
 

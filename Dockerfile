@@ -49,7 +49,8 @@ WORKDIR /app
 
 # 운영 모델 폴더 (collector/train.py 가 쓰고 collector/predict.py 가 읽는다). Docker 볼륨 models 를 여기에 붙인다 —
 # 볼륨이 처음 만들어질 때 이 폴더의 주인(app)을 그대로 물려받아야 app 사용자가 쓸 수 있다.
-RUN mkdir -p /app/models && chown app:app /app/models
+# 보안 기록 폴더(backend/security_log.py, 볼륨 security_logs)도 같은 이유로 미리 만들어 둔다.
+RUN mkdir -p /app/models /app/logs/security && chown -R app:app /app/models /app/logs
 
 # PYTHONUNBUFFERED : 출력을 바로 내보낸다 (docker logs 에 바로 보이게, 죽어도 로그가 남게)
 # PYTHONUTF8       : 한글 출력 · 파일을 UTF-8 로

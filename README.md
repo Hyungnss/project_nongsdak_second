@@ -102,6 +102,8 @@ uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
 | `backend/app.py` | FastAPI 라우트. 화면이 쓰는 것은 `/api/meta`, `/api/products`, `/api/detail`, `/api/briefing` (시세판 · 띠 · 상한가/하한가 · 포춘쿠키가 모두 이 자료를 같이 쓴다). `/api/movers`, `/api/fortune` 은 지금 화면에서 부르지 않는다. 전부 `?market=retail\|wholesale` 를 받는다 (기본 retail) |
 | `backend/db.py` | PostgreSQL 조회·집계. 모든 조회가 `MARKET_TYPE` 한 시장 안에서만 돈다. 대표 등급 우선순위 `RANK_PRIORITY`도 여기 있다 |
 | `backend/auth.py` | 회원가입 · 로그인 · 로그아웃 · 탈퇴 (`/api/auth/*`) · 로그인 시도 제한. 다른 API 가 붙여 쓰는 `current_user` · `require_user` 의존성 (쿠키 또는 Bearer) |
+| `backend/security_log.py` | **보안 기록** — 로그인 성공 · 실패 · 차단, 가입 · 탈퇴, API 키 발급 · 폐기 · 잘못된 키 · 호출 한도 초과를 JSON 한 줄씩. 서버에서는 하루 한 파일, 30일 보관 |
+| `backend/log_report.py` | 접속 기록(caddy) · 보안 기록 요약 — 요청 많은 IP · 봇 · 404 훑기 · 로그인 실패 IP (`python -m backend.log_report`) |
 | `backend/app_api.py` | **앱 전용 API** (`/api/app/v1/*`) — 응답 모양 고정 · Bearer 토큰 · 최소 앱 버전 |
 | `frontend/privacy.html` | 개인정보처리방침 (`/privacy`) |
 | `frontend/index.html` | 화면 전체 (외부 리소스 0건) |
@@ -358,6 +360,7 @@ Get-Content logs\fetch.log -Tail 20 -Encoding UTF8
 project_nongsdak/
 ├── backend/                     FastAPI 서버 — app.py(라우트) db.py(조회) auth.py(로그인 · 탈퇴) cart.py(장바구니) app_api.py(앱 전용)
 │                                api_v1.py(공개 API · 호출 제한 · 사용량) apikeys.py(API 키)
+│                                security_log.py(보안 기록) log_report.py(접속 · 보안 기록 요약)
 ├── frontend/                    화면 — index.html · auth.js/css · cart.js/css · 이미지. 주소는 /static/...
 ├── collector/                   KAMIS 수집 — kamis.py(API 호출) loader.py(변환 · CSV 전체 적재)
 │                                upsert.py(매일 수집 본체) check.py(수집 점검)
@@ -401,7 +404,7 @@ PostgreSQL 18.7 · Docker 이미지는 `python:3.11.18-slim-bookworm` 기반 · 
 - 2026-11 — Oracle XE → PostgreSQL (v2) · 컨테이너화 · CI/CD · AWS Lightsail 배포 · 백업과 복원 시험 · 모니터링
 - 2026-11 — 예측 모델 서빙 · 매주 재학습 · 챔피언/도전자 게이트 · 롤백 (v2.4.0 ~ v2.8.0)
 
-- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) (v2.9.0 ~ v2.10.0)
+- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) · 접속 기록 · 보안 기록 (v2.9.0 ~ v2.11.0)
 
-다음 단계는 **안드로이드 앱(Flutter)** ([docs/앱_계획.md](docs/앱_계획.md)), 예측 쪽으로는 **더 긴 예측(몇 달)** 과 **품목별 모델**, 운영 쪽으로는 **보안 로그**다.
+다음 단계는 **안드로이드 앱(Flutter)** ([docs/앱_계획.md](docs/앱_계획.md)), 예측 쪽으로는 **더 긴 예측(몇 달)** 과 **품목별 모델**이다.
 날짜별 기록과 결정 근거는 [WORKLOG.md](docs/WORKLOG.md) 에 있다.

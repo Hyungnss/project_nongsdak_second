@@ -16,12 +16,13 @@ import hashlib
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 import auth
 import config
 import db
+import security_log
 
 router = APIRouter(prefix="/api/keys", tags=["keys"])
 
@@ -97,7 +98,7 @@ def list_keys(user: dict = Depends(auth.require_user)):
 
 
 @router.post("", status_code=201)
-def create_key(body: KeyIn, user: dict = Depends(auth.require_user)):
+def create_key(body: KeyIn, request: Request, user: dict = Depends(auth.require_user)):
     """새 키를 만든다. 응답의 key 는 이번 한 번만 볼 수 있다."""
     name = body.name.strip()
     if not 1 <= len(name) <= NAME_MAX:
@@ -117,11 +118,12 @@ def create_key(body: KeyIn, user: dict = Depends(auth.require_user)):
             RETURNING KEY_NO, NAME, KEY_PREFIX, PLAN, CREATED_AT, LAST_USED_AT
         """, {"u": user["user_no"], "n": name, "p": raw[:PREFIX_LEN], "h": key_hash(raw)})
         row = cur.fetchone()
+    security_log.event("api_key_created", request, user_no=user["user_no"], key_no=int(row["key_no"]))
     return {**_key_out(row), "key": raw}
 
 
 @router.delete("/{key_no}")
-def revoke_key(key_no: int, user: dict = Depends(auth.require_user)):
+def revoke_key(key_no: int, request: Request, user: dict = Depends(auth.require_user)):
     """키를 폐기한다. 바로 쓸 수 없게 된다 (되돌릴 수 없다)."""
     with db._init_pool().connection() as conn, conn.cursor() as cur:
         cur.execute("""
@@ -130,6 +132,7 @@ def revoke_key(key_no: int, user: dict = Depends(auth.require_user)):
         """, {"k": key_no, "u": user["user_no"]})
         if cur.rowcount == 0:
             raise HTTPException(404, "없는 키예요")
+    security_log.event("api_key_revoked", request, user_no=user["user_no"], key_no=key_no)
     return list_keys(user)
 
 
