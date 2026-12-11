@@ -50,8 +50,8 @@ uv run uvicorn backend.app:app --reload      # 개발용 웹 → http://127.0.0.
 docker compose up -d --build                 # 또는 컨테이너로 db + web → http://127.0.0.1:8080
 ```
 
-이미지 하나(`Dockerfile`)를 웹과 수집기가 같이 쓴다. 서버에서는 `collector` 컨테이너가 매일 17:30 에
-수집하고(`.env` 에 `COMPOSE_PROFILES=collector`), 이 PC 에서는 작업 스케줄러가 한다.
+이미지 하나(`Dockerfile`)를 웹과 수집기가 같이 쓴다. 수집은 서버의 `collector` 컨테이너가 매일 17:30 에
+한다(`.env` 에 `COMPOSE_PROFILES=collector`). 최신 데이터는 서버 DB 에만 있고, 로컬 DB 는 개발 · 시험용이다.
 
 검사는 push 하기 전에 로컬에서도 같은 것을 돌릴 수 있다. GitHub 에서는 main push · PR 마다
 `.github/workflows/ci.yml` 이 자동으로 돌린다 — ① 린트 · 시험(실제 PostgreSQL 포함) ② 이미지를 만들어
@@ -60,7 +60,7 @@ GHCR(`ghcr.io/<계정>/nongsdak:<버전>`)에 올리고 Release 를 만든 다�
 
 ```
 uv run ruff check .     # 린트 — 정의 안 된 이름 · 안 쓰는 import · 문법 오류
-uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
+uv run pytest           # 시험 — tests/ (인증키 없이 돈다. DB 시험은 docker compose up -d db 가 없으면 건너뜀)
 ```
 
 **처음 세팅하는 사람은 [SETUP.md](SETUP.md) 를 볼 것** — Docker 로 PostgreSQL 을 띄워 CSV 를 올리고
@@ -76,16 +76,16 @@ uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
 | 맨 위 띠 | 오늘 조사된 품목이 흘러간다. 마우스를 올리면 멈춘다 |
 | 등락 요약 | `▲47 ▼21 ―19` — 오른/내린/보합 품목 수 |
 | **검색** | 품목명·품종명·등급명 부분일치 + **초성 검색**(`ㅂㅊ` → 배추) |
-| **품목별 시세** | 오늘 가격 + 어제/1주일/2주일/1개월/1년전/평년 대비 + 최근 90일 추이 차트 |
+| **품목별 시세** | 오늘 가격 + 어제/1주일/2주일/1개월/1년전/평년 대비 + 최근 90일 추이 차트 + **1 · 2 · 4주 뒤 예측** |
 | **오늘의 상한가 · 하한가** | 오른쪽 위 카드. 직전 조사일 대비 많이 오른/내린 품목 3개씩. 누르면 그 품목 상세가 열린다 |
 | 지금 사기 좋아요 | 평년 같은 때보다 많이 싼 품목 카드 |
 | **모든 품목 (시세판)** | 어제 · 1주 · 평년 대비 열 머리를 눌러 정렬. 한 페이지 30개 |
 | 오늘의 포춘쿠키 | 쿠키를 깨면 품목 하나를 무작위로 추천 |
-| 오른쪽 위 버튼 | **로그인 · 회원가입** (선택) · 다크 모드 전환 · **앱 설치** (설치할 수 있는 브라우저에서만). 로그인하면 닉네임을 눌러 **내 계정**(로그아웃 · 회원 탈퇴) |
-| 개인정보처리방침 | `/privacy` — 모으는 것 · 보관 · 파기 · 탈퇴 방법 · 문의처. 화면 맨 아래 링크 (스토어 등록에도 이 주소를 쓴다) |
+| 오른쪽 위 버튼 | **로그인 · 회원가입** (선택) · 다크 모드 전환 · **앱 설치** (설치할 수 있는 브라우저에서만) · `API`(개발자 페이지 — 좁은 휴대폰 화면에서는 숨김). 로그인하면 닉네임을 눌러 **내 계정**(로그아웃 · 회원 탈퇴), **장바구니** 버튼이 생긴다 |
+| 개인정보처리방침 | `/privacy` — 모으는 것 · 보관(접속 · 보안 기록 30일 포함) · 파기 · 탈퇴 방법 · 문의처. 화면 맨 아래 링크 |
 | **앱처럼 쓰기 (PWA)** | 휴대폰 홈 화면에 설치. 인터넷이 끊기면 마지막으로 받은 시세를 '오프라인' 띠와 함께 보여 준다. 아이폰은 사파리 공유 → 홈 화면에 추가 (처음 한 번 안내) |
 
-검색은 `/api/products`로 이미 받아 둔 품종 163개를 클라이언트에서 거르므로 서버 왕복이 없다.
+검색은 `/api/products`로 이미 받아 둔 품종(소매 164 · 도매 130개)을 클라이언트에서 거르므로 서버 왕복이 없다.
 조사가 끊긴 품종에는 `N일째 조사 없음`을 붙여 오늘 시세가 아님을 알린다.
 차트는 주식처럼 상승 빨강 / 하락 파랑이고, **평년가를 청록 점선**으로 겹쳐 그린다.
 
@@ -101,17 +101,23 @@ uv run pytest           # 시험 — tests/ (DB · 인증키 없이 돈다)
 |---|---|
 | `backend/app.py` | FastAPI 라우트. 화면이 쓰는 것은 `/api/meta`, `/api/products`, `/api/detail`, `/api/briefing` (시세판 · 띠 · 상한가/하한가 · 포춘쿠키가 모두 이 자료를 같이 쓴다). `/api/movers`, `/api/fortune` 은 지금 화면에서 부르지 않는다. 전부 `?market=retail\|wholesale` 를 받는다 (기본 retail) |
 | `backend/db.py` | PostgreSQL 조회·집계. 모든 조회가 `MARKET_TYPE` 한 시장 안에서만 돈다. 대표 등급 우선순위 `RANK_PRIORITY`도 여기 있다 |
+| `backend/forecast.py` | 저장된 예측(`TBL_PRICE_FORECAST`)을 화면 · API 모양으로 (`/api/forecast`) |
+| `backend/model_status.py` · `model_metrics.py` · `model_names.py` | `/api/health` 의 모델 상태 · grafana 용 모델 지표(`/metrics`) · 모델 이름을 사람이 읽는 말로 |
+| `backend/api_v1.py` · `apikeys.py` | 공개 API (`/api/v1/*`) · 호출 제한 · 사용량, API 키 발급 · 폐기 (`/api/keys/*`) |
 | `backend/auth.py` | 회원가입 · 로그인 · 로그아웃 · 탈퇴 (`/api/auth/*`) · 로그인 시도 제한. 다른 API 가 붙여 쓰는 `current_user` · `require_user` 의존성 (쿠키 또는 Bearer) |
 | `backend/security_log.py` | **보안 기록** — 로그인 성공 · 실패 · 차단, 가입 · 탈퇴, API 키 발급 · 폐기 · 잘못된 키 · 호출 한도 초과를 JSON 한 줄씩. 서버에서는 하루 한 파일, 30일 보관 |
 | `backend/log_report.py` | 접속 기록(caddy) · 보안 기록 요약 — 요청 많은 IP · 봇 · 404 훑기 · 로그인 실패 IP (`python -m backend.log_report`) |
 | `backend/app_api.py` | **앱 전용 API** (`/api/app/v1/*`) — 응답 모양 고정 · Bearer 토큰 · 최소 앱 버전 |
 | `frontend/privacy.html` | 개인정보처리방침 (`/privacy`) |
+| `frontend/developers.html` · `developers.js` | 개발자 페이지 (`/developers`) — 키 발급 · 사용량 · 문서 |
 | `frontend/index.html` | 화면 전체 (외부 리소스 0건) |
 | `frontend/auth.js` · `auth.css` | 오른쪽 위 로그인 버튼과 팝업. 다른 기능이 쓰는 `window.nongsdaqAuth` |
 | `backend/cart.py` | 장바구니 (`/api/cart/*`). 로그인한 회원만 쓴다 |
 | `frontend/cart.js` · `cart.css` | 오른쪽 위 장바구니 버튼(로그인했을 때만)과 장바구니 패널, 상세의 '장바구니에 담기' |
 | `frontend/sw.js` | 서비스 워커 — 서버가 루트 `/sw.js` 로 버전을 넣어 내보낸다. 화면 · 시세는 네트워크 먼저, 끊기면 캐시. 로그인 · 장바구니 · 키 · 공개 API 는 캐시하지 않는다 |
 | `frontend/pwa.js` · `pwa.css` · `manifest.webmanifest` · `icons/` | 워커 등록 · '앱 설치' 버튼 · 오프라인 띠 · 아이폰 안내, 설치 정보와 아이콘 (`icon-1024.png` 가 원본) |
+| `Caddyfile` | 서버 앞단 — HTTPS 인증서 · `/metrics` 막기 · `/grafana/` · **접속 기록**(30일, API 키 · 쿠키 · 토큰 헤더는 지움) |
+| `monitoring/` | prometheus · loki · fluent-bit 설정, grafana 데이터 원본 · 대시보드 2개(운영 · 접속 · 보안 기록) |
 
 ---
 
@@ -171,8 +177,8 @@ nongsdaqCart.add(item, kind, rank, name);  // 한 품목 담기
 
 ## 앱 전용 API (`/api/app/v1`)
 
-안드로이드 앱(Flutter, [docs/앱_계획.md](docs/앱_계획.md) 3단계)이 쓴다. 화면용 `/api/*` 는 웹에 맞춰 언제든 바뀌지만,
-스토어 앱은 옛 버전이 몇 주씩 남는다. 그래서 앱은 **응답 모양이 고정된** 이 경로만 쓴다 — 필드는 더하기만 하고,
+스토어 앱(Flutter, [docs/앱_계획.md](docs/앱_계획.md) 3단계 — **지금은 보류**, 휴대폰은 PWA 로 쓴다)을 위해 만들어 두었다.
+화면용 `/api/*` 는 웹에 맞춰 언제든 바뀌지만, 스토어 앱은 옛 버전이 몇 주씩 남는다. 그래서 앱은 **응답 모양이 고정된** 이 경로만 쓴다 — 필드는 더하기만 하고,
 깨야 하면 `/api/app/v2` 를 만든다. 필드 목록은 `tests/test_pg_app_api.py` 가 고정한다.
 
 | | |
@@ -189,7 +195,7 @@ nongsdaqCart.add(item, kind, rank, name);  // 한 품목 담기
 | `POST /auth/signup` · `/auth/login` · `/auth/logout` · `GET/DELETE /auth/me` | 토큰 발급 · 끊기 · 탈퇴 |
 | `GET/POST/DELETE /cart` · `PATCH/DELETE /cart/{cart_no}` | 장바구니 (바뀐 장바구니 전체를 돌려준다) |
 | `PUT /devices` · `DELETE /devices` (본문 `{token}`) | 알림 받을 기기(FCM 토큰) 등록 · 해제. 같은 토큰을 다른 회원이 등록하면 그 회원으로 옮긴다 |
-| `GET/PUT /alerts` | 알림 설정 — 켬/끔 · 평년보다 몇 % 싸면 알릴지 (5~50, 기본 켬 · 10%). 발송은 3단계 |
+| `GET/PUT /alerts` | 알림 설정 — 켬/끔 · 평년보다 몇 % 싸면 알릴지 (5~50, 기본 켬 · 10%). 저장만 하고 발송은 아직 없다 (3단계) |
 
 ---
 
@@ -224,6 +230,8 @@ curl -H "X-API-Key: nsk_..." "https://hyungnss.eta.pyhub.kr/api/v1/prices/latest
 키 관리 API (로그인 쿠키): `GET/POST /api/keys` · `DELETE /api/keys/{key_no}` · `GET /api/keys/usage`.
 코드는 `backend/api_v1.py`(공개 API · 호출 제한 · 사용량) · `backend/apikeys.py`(키).
 
+키 발급 · 폐기 · 잘못된 키 · 한도 초과는 보안 기록에 남는다 (`backend/security_log.py`).
+
 호출 제한은 **프로세스 메모리**에서 센다 (하루 합계는 처음 볼 때 DB 에서 이어 받는다). 서버 한 대 ·
 uvicorn 프로세스 하나라 충분하다. 프로세스나 서버를 늘리면 Redis 같은 공유 저장소로 옮겨야 한다.
 
@@ -234,16 +242,18 @@ uvicorn 프로세스 하나라 충분하다. 프로세스나 서버를 늘리면
 PostgreSQL 18 (`docker compose` 의 `db` 서비스). 처음 모양은 **`database/schema.sql`**, 그 뒤 변경은
 **`database/migrations/NNN_*.sql`** 이다 (아래 '마이그레이션').
 
-`TBL_DAILY_PRICE` — **128,807행** · `2025-09-01 ~ 2026-11-18` (2026-11-18 기준)
+`TBL_DAILY_PRICE` — **771,256행** · `2016-01-04 ~ 2026-12-10` (2026-12-11 서버 기준, `/api/v1/status`)
 
-| 시장 | 행 | 가격 있는 날 | 품목 · 품종 (화면 기준) |
-|---|---|---|---|
-| 소매 | 67,216 | 444일 (주말은 축산물만) | 100개 · 163개 |
-| 도매 | 61,591 | 295일 | 78개 · 126개 (축산물 없음) |
+| 시장 | 행 | 품목 · 품종 (화면 기준) |
+|---|---|---|
+| 소매 | 368,746 | 100개 · 164개 (주말은 축산물만 조사) |
+| 도매 | 402,510 | 78개 · 130개 (축산물 없음) |
+
+2025-09 이전은 KAMIS 기간 API 로 채운 백필이다 (`collector/backfill.py`, `DATA_SOURCE='kamis_period'`).
 
 | 스크립트 | 하는 일 |
 |---|---|
-| `database/schema.sql` | 처음 모양 (테이블 6개 · 인덱스 · 제약 · 컬럼 설명). DB 를 처음 띄울 때 자동 실행 |
+| `database/schema.sql` | 처음 모양 (테이블 6개 · 인덱스 · 제약 · 컬럼 설명). DB 를 처음 띄울 때 자동 실행. 나머지 테이블은 마이그레이션 001~008 |
 | `database/backup.sh` | 서버 DB 백업 — 매일 04:00 pg_dump → Lightsail 버킷(30일 보관), 일요일마다 임시 DB 에 복원 시험 (`.github/workflows/backup.yml`) |
 | `database/transfer.py` | 로컬에서 받은 백필(가격 · 날씨 · 물가 · 예보)을 서버 DB 로 옮긴다 — `export` → `push --ssh <호스트>` → `verify`. 서버에 있는 행은 덮어쓰지 않는다 |
 | `database/migrations/` · `migrate.sh` | 그 뒤 변경분. 아직 적용 안 한 것만 순서대로 적용 (`TBL_SCHEMA_MIGRATION` 에 기록) |
@@ -269,9 +279,13 @@ PostgreSQL 18 (`docker compose` 의 `db` 서비스). 처음 모양은 **`databas
 | `TBL_USER_SESSION` | 로그인 세션. 쿠키 토큰의 SHA-256 · 만료 시각. 회원을 지우면 같이 지워진다 |
 | `TBL_CART_ITEM` | 장바구니. 회원을 지우면 같이 지워진다 |
 | `TBL_PUSH_DEVICE` · `TBL_ALERT_SETTING` | 앱 알림 받을 기기(FCM 토큰 · 플랫폼 · 앱 버전) · 회원별 알림 설정 (마이그레이션 008). 회원을 지우면 같이 지워진다 |
+| `TBL_API_KEY` · `TBL_API_USAGE_DAILY` | 공개 API 키(SHA-256) · (날짜 · 키 · 엔드포인트 · 상태)별 호출 수 |
+| `TBL_PRICE_FORECAST` · `TBL_MODEL_RUN` | 매일 만든 1 · 2 · 4주 예측 · 매주 재학습 이력(점수 · 게이트 결과 · 배포 여부) |
+| `TBL_WEATHER_STATION` · `TBL_WEATHER_DAILY` · `TBL_CPI_MONTHLY` · `TBL_FCST_*` | 날씨 관측 · 소비자물가 · 중기예보 (예측 실험용 — 운영 모델은 쓰지 않는다) |
+| `TBL_BACKFILL_JOB` · `TBL_INGEST_LOG` · `TBL_SCHEMA_MIGRATION` | 백필 진행 · 날씨/물가/예보 수집 이력 · 적용한 마이그레이션 |
 
-**평소에는 아무것도 안 해도 된다.** 작업 스케줄러가 매일 17:30 에 `collector/upsert.py` 를 돌린다.
-손으로 돌릴 일이 있으면:
+**평소에는 아무것도 안 해도 된다.** 서버의 `collector` 가 매일 17:30 에 수집 → 점검 → 예측까지 한다.
+손으로 돌릴 일이 있으면 (서버에서는 `docker compose exec collector python -m ...`):
 
 ```
 uv run python -m collector.upsert [YYYY-MM-DD] [--days N] [--market retail|wholesale|all] [--dry-run]
@@ -287,31 +301,29 @@ uv run python -m collector.upsert [YYYY-MM-DD] [--days N] [--market retail|whole
 
 ## 자동 수집
 
-| | |
+서버의 `collector` 컨테이너(`collector/scheduler.py`)가 한다. 늦게 켜지면 놓친 작업을 따라잡는다.
+
+| 시각 (KST) | 작업 |
 |---|---|
-| 진입점 | `run_fetch.bat` (**ASCII 전용** — 이유는 [WORKLOG.md](docs/WORKLOG.md)) |
-| 작업 이름 | `KAMIS_fetch_1730` · 매일 **17:30** · 놓친 실행은 PC 가 켜지면 따라잡음 |
-| 받는 범위 | `--days 7` — 오늘부터 거슬러 7일치, **소매·도매 둘 다** (실행 누락 + KAMIS 사후 개정 대응) |
-| 점검 | 수집 직후 `check_fetch.bat` 이 최근 7일 소매·도매 기록을 각각 확인하고, 빈 날이 있으면 경고를 남기고 실패(종료 코드 1)로 끝남 |
-| 로그 | `logs\fetch.log` · DB 쪽은 `TBL_FETCH_LOG` |
+| 06:40 · 18:40 | 기상청 중기예보 보관 (`collector/forecast.py`) |
+| 11:30 · 11:40 | 관측 날씨 · 소비자물가 (`weather.py` · `cpi.py`) |
+| **17:30** | **KAMIS 소매 · 도매 가격** `--days 7` → 수집 점검(`check.py`) → 1 · 2 · 4주 예측(`predict.py`) |
+| 일 03:00 | 예측 모델 재학습 → 게이트 → 배포 (GitHub Actions `train.yml` 이 서버에서 `collector.train`) |
+| 04:00 | DB 백업 → 버킷 (`backup.yml`) |
 
 17:30 인 이유는 **KAMIS 공표가 17:00** 이라서다. 그 전에 받으면 축산물밖에 값이 없다.
 30분 여유를 두고, 그래도 늦게 올라온 값은 다음 날 `--days 7` 이 다시 받아 메운다.
-실행해도 화면에는 아무것도 안 뜬다 — 출력이 전부 로그 파일로 간다.
 
-```powershell
-Get-ScheduledTaskInfo -TaskName KAMIS_fetch_1730 | Select LastRunTime, LastTaskResult
-Get-Content logs\fetch.log -Tail 20 -Encoding UTF8
 ```
-
-> **실행 중(17:30 직후 1분쯤)에는 작업 상태를 들여다보지 말 것** — 그 실행이 `^C` 로 죽는다.
-> 끝난 뒤 로그로 확인한다. 이유는 [WORKLOG.md](docs/WORKLOG.md).
-
-새 PC 에서 작업을 다시 등록하는 명령은 [SETUP.md](SETUP.md) 6단계에 있다.
-`.bat` 은 자기 위치(`%~dp0`)로 이동하므로 경로를 고칠 필요가 없다.
+docker compose logs --tail 50 collector                     # 서버에서 — 다음 작업 시각이 찍힌다
+docker compose exec collector python -m collector.check     # 최근 7일 수집 점검
+```
 
 화면 위쪽 최신성 표시는 `TBL_FETCH_LOG` 를 읽는다. 수집이 조용히 죽으면
 어제 값이 오늘 값처럼 보이므로, 그걸 막으려고 `/api/meta` 가 `status`·`age_minutes`·`stale` 을 같이 준다.
+
+> 2026-11 까지는 이 PC 의 작업 스케줄러(`KAMIS_fetch_1730` → `run_fetch.bat`)가 수집했다. 서버로 옮긴 뒤 **꺼 두었다**
+> (다시 켜면 로컬 DB 에 따로 쌓인다 — [RUNBOOK](docs/RUNBOOK.md) '9. PC 작업 스케줄러 끄기'). `.bat` 이 ASCII 전용인 이유는 [WORKLOG.md](docs/WORKLOG.md).
 
 ---
 
@@ -361,26 +373,30 @@ project_nongsdak/
 ├── backend/                     FastAPI 서버 — app.py(라우트) db.py(조회) auth.py(로그인 · 탈퇴) cart.py(장바구니) app_api.py(앱 전용)
 │                                api_v1.py(공개 API · 호출 제한 · 사용량) apikeys.py(API 키)
 │                                security_log.py(보안 기록) log_report.py(접속 · 보안 기록 요약)
-├── frontend/                    화면 — index.html · auth.js/css · cart.js/css · 이미지. 주소는 /static/...
+├── frontend/                    화면 — index.html · auth · cart · pwa · developers · privacy · 아이콘. 주소는 /static/...
 ├── collector/                   KAMIS 수집 — kamis.py(API 호출) loader.py(변환 · CSV 전체 적재)
 │                                upsert.py(매일 수집 본체) check.py(수집 점검)
 │                                scheduler.py(컨테이너용 작업 실행기) backfill.py(과거 가격 백필)
 │                                weather.py(날씨) cpi.py(물가) forecast.py(예보 보관) ingest.py(공용)
 ├── database/                    schema.sql(처음 스키마) · migrations/ + migrate.sh(변경분) · migrate_from_oracle.py · oracle/(v1 DDL 보관)
 ├── data/raws/                   원본 CSV (수정 금지)
-├── logs/                        fetch.log — 자동 수집 로그 (커밋 안 함)
+├── logs/                        PC 에서 돌린 수집 · 백필 로그 (커밋 안 함)
+├── monitoring/                  prometheus · loki · fluent-bit 설정 · grafana 프로비저닝 · 대시보드
+├── .github/workflows/           ci(시험 · 이미지 · 배포 연결) · deploy · train(매주 재학습) · backup
 ├── tests/                       pytest — 순수 로직 · API(가짜 DB) · 실제 PostgreSQL 시험
 ├── config.py                    DB 접속정보·KAMIS 인증키를 한 곳에서 읽는다 (backend · collector 공용)
 ├── .env                         인증키·비밀번호 (커밋 안 함 / .env.example 참고)
 ├── Dockerfile                   웹 · 수집기 공용 이미지 (uv 로 의존성 설치, root 아닌 사용자)
 ├── docker-compose.yml           db(PostgreSQL) · web · collector(서버에서만, 매일 17:30)
-├── run_fetch.bat                작업 스케줄러 진입점 (ASCII 전용) — collector.upsert → collector.check
-├── check_fetch.bat              수집 점검만 따로 돌릴 때
+├── docker-compose.prod.yml      서버용 덧씌움 — caddy · 모니터링 · 기록 모아 보기, 이미지는 GHCR
+├── Caddyfile                    서버 앞단 (HTTPS · 접속 기록)
+├── run_fetch.bat · check_fetch.bat   예전 PC 수집 진입점 (지금은 꺼 둠, ASCII 전용)
 ├── README.md
 ├── SETUP.md                     처음 세팅하는 사람용
 ├── docs/WORKLOG.md              날짜별 작업 기록 (무엇을 왜 그렇게 정했는지)
 ├── docs/RUNBOOK.md              운영 런북 — 배포 · 되돌리기 · 장애 대응 · 보안 사고 대응 · 자주 쓰는 확인
 ├── docs/ML.md                   가격 예측 모델 — 결과 요약 (자세한 문서: docs/ML_*.md)
+├── docs/MONITORING.md           Prometheus · Grafana · Loki
 ├── ml/                          예측 모델 — 운영(model · predict)은 서버, 실험(run · tune)은 PC (uv sync --group ml)
 ├── pyproject.toml · uv.lock      의존성 (uv 로 관리 — 설치는 `uv sync`)
 └── .python-version              파이썬 3.11
@@ -388,8 +404,9 @@ project_nongsdak/
 
 ## 실행 환경
 
-Python 3.11 · fastapi · uvicorn · psycopg 3 (+ psycopg-pool) · pandas(적재 스크립트에서만 사용)
+Python 3.11 · fastapi · uvicorn · psycopg 3 (+ psycopg-pool) · pandas · LightGBM · prometheus-fastapi-instrumentator
 PostgreSQL 18.7 · Docker 이미지는 `python:3.11.18-slim-bookworm` 기반 · 의존성은 uv 로 고정 (`uv.lock`)
+서버: AWS Lightsail(1.9GB) · caddy 2.11 · prometheus 3.16 · grafana 13.3 · loki 3.7 · fluent-bit 5.2 — 지금 버전 **v2.12.0**
 
 ## 가격 예측 모델
 
@@ -403,8 +420,9 @@ PostgreSQL 18.7 · Docker 이미지는 `python:3.11.18-slim-bookworm` 기반 · 
 - 2026-09 — KAMIS OpenAPI 자동 수집 (사람이 CSV 를 옮기던 과정이 없어짐)
 - 2026-11 — Oracle XE → PostgreSQL (v2) · 컨테이너화 · CI/CD · AWS Lightsail 배포 · 백업과 복원 시험 · 모니터링
 - 2026-11 — 예측 모델 서빙 · 매주 재학습 · 챔피언/도전자 게이트 · 롤백 (v2.4.0 ~ v2.8.0)
+- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) (v2.9.0 ~ v2.10.0)
+- 2026-12 — 접속 기록 · 보안 기록 · 기록 모아 보기(Loki) · 보안 사고 대응 런북 (v2.11.0 ~ v2.12.0)
 
-- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) · 접속 기록 · 보안 기록 · 기록 모아 보기(Loki) · 보안 사고 런북 (v2.9.0 ~ v2.12.0)
-
-다음 단계는 **안드로이드 앱(Flutter)** ([docs/앱_계획.md](docs/앱_계획.md)), 예측 쪽으로는 **더 긴 예측(몇 달)** 과 **품목별 모델**이다.
+다음 후보는 예측 쪽 **더 긴 예측(몇 달)** · **품목별 모델**, 운영 쪽 **SSH · 서버 잠그기**다 ([docs/추가하면좋을것들.md](docs/추가하면좋을것들.md)).
+스토어 앱(Flutter)은 보류 — 휴대폰은 PWA 로 쓴다 ([docs/앱_계획.md](docs/앱_계획.md)).
 날짜별 기록과 결정 근거는 [WORKLOG.md](docs/WORKLOG.md) 에 있다.
