@@ -120,16 +120,18 @@ def client_for(db: Path):
     return MlflowClient(tracking_uri=f"sqlite:///{db.as_posix()}")
 
 
-def experiment(cli, name):
+def experiment(cli, name, dry=False):
     e = cli.get_experiment_by_name(name)
-    if e:
-        return e.experiment_id
+    if e or dry:
+        return e.experiment_id if e else None
     return cli.create_experiment(name, artifact_location=(RUNS / "artifacts" / name).resolve().as_uri())
 
 
 def existing_keys(cli, exp_id):
     from mlflow.entities import ViewType  # noqa: PLC0415
 
+    if exp_id is None:
+        return set()
     keys, token = set(), None
     while True:
         page = cli.search_runs([exp_id], run_view_type=ViewType.ALL, max_results=1000, page_token=token)
@@ -162,8 +164,8 @@ def copy_mlflow(src_db: Path, dst, dry):
     for e in src.search_experiments():
         if e.name == "Default":
             continue
-        dst_id = None if dry else experiment(dst, e.name)
-        have = set() if dry else existing_keys(dst, dst_id)
+        dst_id = experiment(dst, e.name, dry)
+        have = existing_keys(dst, dst_id)
         for r in src.search_runs([e.experiment_id], run_view_type=ViewType.ALL, max_results=1000):
             key = f"mac:{r.info.run_id}"
             if key in have:
@@ -200,8 +202,8 @@ def rows_to_runs(results: Path, dst, dry):
     made = 0
     for no, title, period, verdict, files in LEDGER:
         for market, names in files.items():
-            exp_id = None if dry else experiment(dst, f"price-ledger-{market}")
-            have = set() if dry else existing_keys(dst, exp_id)
+            exp_id = experiment(dst, f"price-ledger-{market}", dry)
+            have = existing_keys(dst, exp_id)
             for fname in names:
                 path = results / fname
                 ts = int(path.stat().st_mtime * 1000)
@@ -267,8 +269,8 @@ def weather_rows(rows):
 def optuna_trials(results: Path, dst, dry):
     made = 0
     for market in ("wholesale", "retail"):
-        exp_id = None if dry else experiment(dst, f"price-optuna-{market}")
-        have = set() if dry else existing_keys(dst, exp_id)
+        exp_id = experiment(dst, f"price-optuna-{market}", dry)
+        have = existing_keys(dst, exp_id)
         for model in ("lgbm", "xgb"):
             fname = f"tune_trials_{model}_{market}.csv"
             with (results / fname).open(encoding="utf-8") as f:
@@ -325,7 +327,7 @@ def main():
     a = p.parse_args()
     arc = Path(a.archive)
     results = arc / "exp" / "results"
-    dst = None if a.dry_run else client_for(RUNS / "mlflow.db")
+    dst = client_for(RUNS / "mlflow.db")
     print(f"Mac MLflow run     : {copy_mlflow(arc / 'ml_runs' / 'mlflow.db', dst, a.dry_run)}")
     print(f"결과표 → run       : {rows_to_runs(results, dst, a.dry_run)}")
     print(f"Optuna 시도 → run  : {optuna_trials(results, dst, a.dry_run)}")
