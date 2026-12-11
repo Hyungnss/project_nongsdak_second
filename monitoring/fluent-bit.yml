@@ -1,0 +1,65 @@
+# Fluent Bit — 기록 파일을 읽어 Loki 로 보낸다 (docs/MONITORING.md '기록 모아 보기').
+#
+#   /logs/caddy/access.log            caddy 접속 기록 (Caddyfile 의 log)       → {job="caddy"}
+#   /logs/security/security-*.log     보안 기록 (backend/security_log.py)     → {job="security", event="..."}
+#
+# 두 볼륨을 읽기 전용으로 붙인다 (docker-compose.prod.yml). 어디까지 읽었는지는 fluentbit_state 볼륨의 DB 에 둬서
+# 다시 떠도 처음부터 읽지 않는다. 지난 파일(.gz)은 읽지 않는다 — 처음 한 번 빠지는 것은 python -m backend.log_report 로 본다.
+# 라벨은 적게(job · event) — IP · 주소 같은 값은 grafana 에서 `| json` 으로 꺼낸다 (Loki 는 라벨이 많으면 느려진다).
+#
+# Grafana Alloy 대신 쓰는 이유: 같은 일에 메모리가 열 배쯤 적다 (로컬 측정 Alloy 약 130MB · Fluent Bit 약 10MB).
+
+service:
+  flush: 5
+  log_level: warn
+  http_server: off
+
+parsers:
+  # caddy 의 ts 는 유닉스 초(소수)
+  - name: caddy
+    format: json
+    time_key: ts
+    time_format: "%s.%L"
+    time_keep: on
+  - name: security
+    format: json
+    time_key: ts
+    time_format: "%Y-%m-%dT%H:%M:%S%z"
+    time_keep: on
+
+pipeline:
+  inputs:
+    - name: tail
+      tag: caddy
+      path: /logs/caddy/access.log
+      parser: caddy
+      db: /fluent-bit/state/tail.db
+      read_from_head: true
+      refresh_interval: 10
+      mem_buf_limit: 8MB
+      skip_long_lines: on
+    - name: tail
+      tag: security
+      path: /logs/security/security-*.log
+      parser: security
+      db: /fluent-bit/state/tail.db
+      read_from_head: true
+      refresh_interval: 10
+      mem_buf_limit: 4MB
+      skip_long_lines: on
+
+  outputs:
+    - name: loki
+      match: caddy
+      host: loki
+      port: 3100
+      labels: job=caddy
+      line_format: json
+      retry_limit: false
+    - name: loki
+      match: security
+      host: loki
+      port: 3100
+      labels: job=security, event=$event
+      line_format: json
+      retry_limit: false

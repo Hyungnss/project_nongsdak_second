@@ -19,14 +19,14 @@ PC 에서만 돌던 서비스를 **컨테이너화 → CI/CD → 운영 → MLOp
 
 | 단계 | 하는 일 | 파일 |
 |---|---|---|
-| 컨테이너 | 이미지 하나를 웹(`web`) · 수집기(`collector`)가 같이 쓴다. 서버에는 web · collector · db(PostgreSQL) · caddy(https) · prometheus · grafana · node-exporter **7개** | `Dockerfile` · `docker-compose*.yml` |
+| 컨테이너 | 이미지 하나를 웹(`web`) · 수집기(`collector`)가 같이 쓴다. 서버에는 web · collector · db(PostgreSQL) · caddy(https) · prometheus · grafana · node-exporter · loki · fluent-bit **9개** | `Dockerfile` · `docker-compose*.yml` |
 | CI | PR · main push 마다 린트 · 시험(실제 PostgreSQL 포함) · compose 로 띄워 헬스체크 | `.github/workflows/ci.yml` |
 | CD | `v*` 태그 → 이미지를 GHCR 에 올림 → **서버 안의 self-hosted runner** 가 받아 DB 마이그레이션 → 배포 → `/api/health` 의 버전이 태그와 같은지 확인 | `deploy.yml` · `database/migrate.sh` |
 | 수집 · 예측 | 매일 17:30 KAMIS 소매 · 도매 시세 수집 → 바로 예측을 만들어 DB 에 저장 | `collector/` |
 | 재학습 · 게이트 | 매주 일요일 03:00 재학습. 최근 8주로 채점해 **기준선(blend)보다 나은지 · 지금 모델보다 나쁘지 않은지 · 저장 후 다시 읽어도 같은지** 를 통과해야 교체 | `train.yml` · `ml/model.py` |
 | 되돌리기 | 모델(`train` → rollback) · 앱(`deploy` → 이전 버전) · DB(버킷 백업에서 복원) 를 각각 따로 | [RUNBOOK](docs/RUNBOOK.md) |
 | 백업 | 매일 04:00 `pg_dump` → Lightsail 버킷(30일) · 일요일마다 복원 시험. 모델 사본도 버킷에 | `backup.yml` |
-| 모니터링 | Grafana — 웹 요청 · 오류 · 서버 자원 + **모델 버전 · 게이트 점수 · 예측이 몇 시간 전에 나왔는지** | [MONITORING](docs/MONITORING.md) |
+| 모니터링 | Grafana — 웹 요청 · 오류 · 서버 자원 + **모델 버전 · 게이트 점수 · 예측이 몇 시간 전에 나왔는지** + **접속 · 보안 기록 검색**(Loki, 30일) | [MONITORING](docs/MONITORING.md) |
 
 **예측 성능** — 2016년부터의 KAMIS 가격 약 77만 행, 미래를 보지 않는 시간 순서 백테스트(walk-forward)로 평가.
 시험 기간(2024-10 ~ 2026-10) 동안 기준선 blend 보다 **도매 5~8% · 소매 6~11%** 덜 틀렸다 (MASE 중앙값).
@@ -35,8 +35,8 @@ PC 에서만 돌던 서비스를 **컨테이너화 → CI/CD → 운영 → MLOp
 | 문서 | 내용 |
 |---|---|
 | [docs/ML.md](docs/ML.md) | 예측 모델 결과 요약 → 데이터 · 기준선 · 튜닝 · 실험 · 서빙 문서로 이어짐 |
-| [docs/RUNBOOK.md](docs/RUNBOOK.md) | 배포 · 되돌리기 · 장애 대응 절차 |
-| [docs/MONITORING.md](docs/MONITORING.md) | Prometheus · Grafana 구성 |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | 배포 · 되돌리기 · 장애 대응 · 보안 사고 대응 절차 |
+| [docs/MONITORING.md](docs/MONITORING.md) | Prometheus · Grafana · Loki 구성 |
 | [docs/WORKLOG.md](docs/WORKLOG.md) | 날짜별 작업 기록과 결정 근거 |
 | [SETUP.md](SETUP.md) | 처음 세팅하는 순서 |
 
@@ -379,7 +379,7 @@ project_nongsdak/
 ├── README.md
 ├── SETUP.md                     처음 세팅하는 사람용
 ├── docs/WORKLOG.md              날짜별 작업 기록 (무엇을 왜 그렇게 정했는지)
-├── docs/RUNBOOK.md              운영 런북 — 배포 · 되돌리기 · 장애 대응 · 자주 쓰는 확인
+├── docs/RUNBOOK.md              운영 런북 — 배포 · 되돌리기 · 장애 대응 · 보안 사고 대응 · 자주 쓰는 확인
 ├── docs/ML.md                   가격 예측 모델 — 결과 요약 (자세한 문서: docs/ML_*.md)
 ├── ml/                          예측 모델 — 운영(model · predict)은 서버, 실험(run · tune)은 PC (uv sync --group ml)
 ├── pyproject.toml · uv.lock      의존성 (uv 로 관리 — 설치는 `uv sync`)
@@ -404,7 +404,7 @@ PostgreSQL 18.7 · Docker 이미지는 `python:3.11.18-slim-bookworm` 기반 · 
 - 2026-11 — Oracle XE → PostgreSQL (v2) · 컨테이너화 · CI/CD · AWS Lightsail 배포 · 백업과 복원 시험 · 모니터링
 - 2026-11 — 예측 모델 서빙 · 매주 재학습 · 챔피언/도전자 게이트 · 롤백 (v2.4.0 ~ v2.8.0)
 
-- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) · 접속 기록 · 보안 기록 (v2.9.0 ~ v2.11.0)
+- 2026-12 — PWA(홈 화면 설치 · 오프라인) · 앱 준비(회원 탈퇴 · 개인정보처리방침 · 로그인 시도 제한 · 앱 전용 API) · 접속 기록 · 보안 기록 · 기록 모아 보기(Loki) · 보안 사고 런북 (v2.9.0 ~ v2.12.0)
 
 다음 단계는 **안드로이드 앱(Flutter)** ([docs/앱_계획.md](docs/앱_계획.md)), 예측 쪽으로는 **더 긴 예측(몇 달)** 과 **품목별 모델**이다.
 날짜별 기록과 결정 근거는 [WORKLOG.md](docs/WORKLOG.md) 에 있다.

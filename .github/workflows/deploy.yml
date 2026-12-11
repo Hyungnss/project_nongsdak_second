@@ -148,10 +148,10 @@ jobs:
           # Caddyfile 은 파일로 붙여 둔 것이라 바뀌어도 compose 가 caddy 를 다시 띄우지 않는다 → 설정만 다시 읽힌다 (끊김 없음).
           # (v2.5.0 배포 때 /metrics 막기가 이것 때문에 안 먹었다)
           docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
-          # monitoring/ 은 위 '배포 파일 복사' 에서 통째로 갈아 끼운다. 떠 있던 prometheus · grafana 는 지워진 옛 폴더를
+          # monitoring/ 은 위 '배포 파일 복사' 에서 통째로 갈아 끼운다. 떠 있던 prometheus · grafana · loki · fluent-bit 는 지워진 옛 폴더를
           # 붙잡고 있어 새 대시보드 · 설정을 못 본다 (v2.6.1 때 '예측 모델' 칸이 안 보였다) → 다시 띄워 새 폴더를 붙인다.
           # 데이터는 볼륨에 있어 그대로다. 몇 초 동안 지표 수집 · 대시보드만 멈춘다 (서비스와 무관).
-          docker compose restart prometheus grafana
+          docker compose restart prometheus grafana loki fluent-bit
 
       # 바깥 문(caddy)을 거쳐 https 로도 되는지 본다. 인증서까지 검사한다 (-k 를 쓰지 않는다).
       # --resolve 로 도메인을 이 서버(127.0.0.1)로 바로 보낸다. 첫 배포에는 인증서 발급에 몇 초 걸린다.
@@ -217,6 +217,31 @@ jobs:
           else
             echo "::warning::접속 기록(/logs/caddy/access.log)이 web 에서 보이지 않습니다 — Caddyfile log · caddy_logs 볼륨 확인"
           fi
+          # 기록 모아 보기 — loki 가 떴고 접속 기록이 들어오는지 (web 컨테이너에서 내부망으로 묻는다). 경고만.
+          loki_check='
+          import json, time, urllib.parse, urllib.request
+          base = "http://loki:3100"
+          for _ in range(30):
+              try:
+                  if urllib.request.urlopen(base + "/ready", timeout=3).read().strip() == b"ready":
+                      break
+              except Exception:
+                  pass
+              time.sleep(3)
+          else:
+              raise SystemExit("loki 가 준비되지 않았습니다")
+          q = urllib.parse.urlencode({"query": "sum by (job) (count_over_time({job=~\"caddy|security\"}[1h]))"})
+          for _ in range(10):
+              r = json.load(urllib.request.urlopen(base + "/loki/api/v1/query?" + q, timeout=10))["data"]["result"]
+              got = {x["metric"]["job"]: x["value"][1] for x in r}
+              if "caddy" in got:
+                  print("loki 최근 1시간:", got); break
+              time.sleep(6)
+          else:
+              raise SystemExit("loki 에 접속 기록이 들어오지 않습니다 — docker compose logs fluent-bit")
+          '
+          docker compose exec -T web python -c "$loki_check" \
+            || echo "::warning::기록 모아 보기(loki · fluent-bit) 확인 실패 — docs/MONITORING.md '기록 모아 보기'"
           docker compose ps
           echo "### 배포 완료 · $IMAGE · https://$SITE_DOMAIN" >> "$GITHUB_STEP_SUMMARY"
 

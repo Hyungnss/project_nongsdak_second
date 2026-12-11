@@ -171,7 +171,7 @@ def test_prod_images_are_pinned():
 
 def test_monitoring_services_are_limited_and_private():
     text = _prod_compose()
-    for svc in ["prometheus", "grafana", "node-exporter"]:
+    for svc in ["prometheus", "grafana", "node-exporter", "loki", "fluent-bit"]:
         m = re.search(rf"^  {svc}:\n(.*?)(?=^  \S|^\S)", text, re.M | re.S)
         assert m, f"{svc} 서비스가 없다"
         body = m.group(1)
@@ -191,24 +191,57 @@ def test_deploy_writes_grafana_password_and_copies_monitoring():
     assert re.search(r"^\s+monitoring/$", text, re.M), "sparse-checkout 에 monitoring/ 이 없다"
 
 
+def test_log_pipeline_keeps_30_days_and_reads_only():
+    """기록 모아 보기 — loki 는 원본 파일과 같이 30일만 두고, fluent-bit 은 기록 폴더를 읽기만 한다."""
+    loki = (ROOT / "monitoring" / "loki.yml").read_text(encoding="utf-8")
+    assert re.search(r"^\s+retention_period:\s*720h$", loki, re.M)
+    assert re.search(r"^\s+retention_enabled:\s*true$", loki, re.M)
+    assert re.search(r"^auth_enabled:\s*false$", loki, re.M)       # 포트를 열지 않으니 내부망만
+    fb = (ROOT / "monitoring" / "fluent-bit.yml").read_text(encoding="utf-8")
+    assert "path: /logs/caddy/access.log" in fb and "path: /logs/security/security-*.log" in fb
+    assert "labels: job=caddy" in fb and "labels: job=security, event=$event" in fb
+    text = _prod_compose()
+    assert "caddy_logs:/logs/caddy:ro" in text and "security_logs:/logs/security:ro" in text
+    deploy = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+    assert "docker compose restart prometheus grafana loki fluent-bit" in deploy
+
+
 def test_prometheus_targets_match_services():
     text = (ROOT / "monitoring" / "prometheus.yml").read_text(encoding="utf-8")
     assert '"web:8000"' in text and '"node-exporter:9100"' in text
 
 
-def test_grafana_dashboard_uses_provisioned_datasource():
-    """대시보드 JSON 이 깨지지 않았고, 모든 패널이 프로비저닝된 데이터 원본(uid)을 가리키는지."""
-    ds = (ROOT / "monitoring" / "grafana" / "provisioning" / "datasources" / "prometheus.yml").read_text(encoding="utf-8")
-    uid = re.search(r"^\s+uid:\s*(\S+)", ds, re.M).group(1)
-    dash = json.loads((ROOT / "monitoring" / "grafana" / "dashboards" / "nongsdak.json").read_text(encoding="utf-8"))
+def _datasource_uids():
+    uids = {}
+    for f in (ROOT / "monitoring" / "grafana" / "provisioning" / "datasources").glob("*.yml"):
+        text = f.read_text(encoding="utf-8")
+        uids[re.search(r"^\s+type:\s*(\S+)", text, re.M).group(1)] = re.search(r"^\s+uid:\s*(\S+)", text, re.M).group(1)
+    return uids
+
+
+def _dashboard(name):
+    dash = json.loads((ROOT / "monitoring" / "grafana" / "dashboards" / name).read_text(encoding="utf-8"))
+    ids = [p["id"] for p in dash["panels"]]
+    assert len(ids) == len(set(ids)), f"{name}: 패널 id 가 겹친다"
     panels = [p for p in dash["panels"] if p["type"] != "row"]
     assert panels
+    uids = _datasource_uids()
     for p in panels:
-        assert p["datasource"]["uid"] == uid, p["title"]
+        assert p["datasource"]["uid"] == uids[p["datasource"]["type"]], p["title"]
         assert p["targets"] and all(t["expr"] for t in p["targets"]), p["title"]
-    exprs = " ".join(t["expr"] for p in panels for t in p["targets"])
+    return dash, " ".join(t["expr"] for p in panels for t in p["targets"])
+
+
+def test_grafana_dashboard_uses_provisioned_datasource():
+    """대시보드 JSON 이 깨지지 않았고, 모든 패널이 프로비저닝된 데이터 원본(uid)을 가리키는지."""
+    _, exprs = _dashboard("nongsdak.json")
     for metric in ["http_requests_total", "http_request_duration_highr_seconds_bucket",
                    "node_cpu_seconds_total", "node_memory_MemAvailable_bytes", "node_filesystem_avail_bytes"]:
         assert metric in exprs, f"대시보드에 {metric} 이 없다"
-    ids = [p["id"] for p in dash["panels"]]
-    assert len(ids) == len(set(ids)), "패널 id 가 겹친다"
+
+
+def test_logs_dashboard_reads_both_streams():
+    dash, exprs = _dashboard("logs.json")
+    assert dash["uid"] != "nongsdak-ops"
+    assert '{job="caddy"}' in exprs and '{job="security"}' in exprs
+    assert 'request.client_ip' in exprs                 # caddy 기록의 IP 필드 (Caddyfile log)
