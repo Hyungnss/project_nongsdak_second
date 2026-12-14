@@ -151,6 +151,7 @@ uv run --group ml python -m ml.run --market 도매 --models naive,blend,lgbm
 uv run --group ml python -m ml.tune --round 1 --n-jobs 8               # 튜닝 (검증 기간)
 uv run --group ml mlflow ui --backend-store-uri sqlite:///ml_runs/mlflow.db
 uv run --group ml python -m ml.import_archive                          # 실험용 머신 기록 → MLflow 합치기
+uv run --group ml python -m ml.import_production                       # 서버 매주 학습 기록 → MLflow (학습 뒤 한 번)
 ```
 
 **실험 기록 (MLflow `ml_runs/mlflow.db`, git 밖)** — 모든 run 에 장부 번호 `ledger_no` 태그가 있다.
@@ -161,8 +162,11 @@ uv run --group ml python -m ml.import_archive                          # 실험�
 | `price-tuning-*` | #4 · #5 | 1 · 2차 튜닝 (실험용 머신 MLflow 에서 옮김) |
 | `price-ledger-*` | #6 ~ #12 · W1 | 결과표 한 줄 = run 하나 (`restored=장부에서 복원`, `source_file` 태그) |
 | `price-optuna-*` | #10 | Optuna 시도 240개 (설정 · 점수 · 걸린 시간) |
+| `price-production-*` | 운영 | 서버 매주 학습 (`TBL_MODEL_RUN`) — 게이트 8주 점수 · blend · 챔피언 대비 · 배포 여부 · `meta.json` |
 
 실험용 머신의 실험 폴더(코드 · 결과표 · 장부 `exp/LOG.md`)는 `ml_runs/archive/nongsdak_tune/` 에 사본이 있다.
+run 마다 화면의 Description 에 장부 설명이, Artifacts 에 결과표(`results/`) · 문서(`docs/`)가 붙어 있다 (예측값 pkl 은 archive 에만).
+운영 run 의 점수는 게이트 기간(최근 8주) 점수라 실험의 검증 · 시험 기간 점수와 바로 견주지 않는다.
 
 | 파일 | 하는 일 |
 |---|---|
@@ -173,7 +177,8 @@ uv run --group ml python -m ml.import_archive                          # 실험�
 | `ml/backtest.py` | 시간 순서를 지키는 백테스트 · 지표 |
 | `ml/run.py` | 실행 → 결과표 → MLflow 기록 |
 | `ml/tune.py` | 튜닝 — 설정 여러 개를 검증 기간에서 비교 |
-| `ml/import_archive.py` | 다른 기계의 MLflow run · 결과표 · Optuna 시도를 이 PC MLflow 하나로 합친다 (여러 번 돌려도 중복 없음) |
+| `ml/import_archive.py` | 다른 기계의 MLflow run · 결과표 · Optuna 시도를 이 PC MLflow 하나로 합치고 설명 · 결과 파일을 붙인다 (여러 번 돌려도 중복 없음) |
+| `ml/import_production.py` | 서버 `TBL_MODEL_RUN` 을 ssh 로 읽어(읽기만) MLflow `price-production-*` 로 (중복 없음) |
 | `ml/model.py` | 운영 모델 — 매주 학습 · 게이트 · 저장 · 롤백 (`collector/train.py` · `.github/workflows/train.yml`) |
 | `ml/predict.py` | 서빙용 매일 예측 — 배포된 LightGBM, 없거나 실패하면 blend |
 | `tests/test_ml.py` · `test_ml_external.py` | 목표일 규칙 · 지표 · **누수 방지** 시험 |
