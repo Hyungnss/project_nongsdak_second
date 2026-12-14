@@ -2,9 +2,9 @@ r"""다른 기계의 실험 기록을 이 PC 의 MLflow(ml_runs/mlflow.db) 하�
 
   uv run --group ml python -m ml.import_archive [--archive ml_runs/archive/nongsdak_tune] [--dry-run]
 
-무엇을 합치나 (2026-11-19 ~ 11-24 실험, 장부 `exp/LOG.md` 번호)
+무엇을 합치나 (2026-11-19 ~ 11-24 실험 · 12-14 #13, 장부 `exp/LOG.md` 번호)
   1. Mac Studio MLflow 의 튜닝 run (#4 · #5, price-tuning-*) — 숫자 · 설정 · 태그 · 시각을 그대로 옮긴다
-  2. MLflow 없이 CSV 로만 남은 실험 (#6 ~ #12, 날씨 W1) — 표의 한 줄을 run 하나로 만든다 (price-ledger-*)
+  2. MLflow 없이 CSV 로만 남은 실험 (#6 ~ #13, 날씨 W1) — 표의 한 줄을 run 하나로 만든다 (price-ledger-*)
   3. Optuna 자동 튜닝 240번의 시도 하나하나 (#10, price-optuna-*)
   4. 2 · 3 과 1 의 run 에 장부 설명(MLflow 화면의 Description) · 결과 파일 · 저장소 문서를 붙인다
 
@@ -77,6 +77,13 @@ LEDGER = [
         },
     ),
     ("W1", "날씨 특성 (장부에 없음)", "valid", "기각", {"wholesale": ["weather_W1_wholesale.csv"]}),
+    (
+        "13",
+        "E3t 기간별 가중 — 시험 기간 확인",
+        "test",
+        "기각",
+        {"wholesale": ["e3t_test_wholesale.csv"], "retail": ["e3t_test_retail.csv"]},
+    ),
 ]
 # 날씨 W1 의 나눠 본 점수 → 지표 이름 (MLflow 지표 이름은 영문)
 WEATHER_VIEW = {
@@ -335,6 +342,7 @@ ATTACH = {
     "11": (["ens_eval_{m}.csv", "ens_weights_{m}.json", "ens_preds_{m}.json", "ens_run.log"], "ML_앙상블.md"),
     "12": (["dl_*_{m}.csv", "dl_seq_lgbm91_{m}.json", "dl_run.log"], "ML_딥러닝.md"),
     "W1": (["weather_*W1_{m}.csv", "weather_W1_{m}.json", "weather_run.log"], None),
+    "13": (["e3t_test_{m}.csv", "e3t_test_{m}.json", "e3t_run.log", "ens_weights_{m}.json"], "ML_앙상블.md"),
 }
 
 
