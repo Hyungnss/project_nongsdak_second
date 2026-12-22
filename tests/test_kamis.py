@@ -6,8 +6,9 @@
 import json
 
 import pytest
+import requests
 
-from collector import kamis
+from collector import kamis, upsert
 
 
 def _body(items, error_code="000"):
@@ -103,3 +104,34 @@ def test_raw_text_masks_cert_key_and_hash_is_stable():
     assert json.loads(text)["condition"][0]["p_cert_key"] == "***"
     # 같은 응답이면 해시도 같아야 TBL_API_RAW 에 중복으로 쌓이지 않는다
     assert kamis.raw_text(json.loads(json.dumps(body)))[1] == digest
+
+
+@pytest.mark.parametrize("text", [
+    "HTTPError: 406 Client Error: Not Acceptable for url: http://k/x.do?action=a&p_cert_key=SECRET-KEY&p_cert_id=my-id&p_regday=2026-12-21",
+    "ConnectionError: Max retries exceeded with url: /x.do?p_cert_id=my-id&p_cert_key=SECRET-KEY (Caused by X)",
+])
+def test_hide_masks_key_in_request_url(text):
+    out = kamis.hide(text)
+    assert "SECRET-KEY" not in out and "my-id" not in out
+    assert out.startswith(text[:15])                      # 오류 종류는 남아야 원인을 찾는다
+
+
+def test_hide_masks_configured_key_anywhere(monkeypatch):
+    monkeypatch.setattr(kamis.config, "KAMIS_CERT_KEY", "SECRET-KEY")
+    assert kamis.hide("<key>SECRET-KEY</key>") == "<key>***</key>"
+
+
+def test_failed_call_does_not_print_or_log_key(monkeypatch, capsys):
+    """KAMIS 가 406 을 줄 때 출력과 TBL_FETCH_LOG 문구 어디에도 키가 없어야 한다."""
+    class Blocked:
+        def raise_for_status(self):
+            raise requests.HTTPError("406 Client Error for url: http://k/x.do?p_cert_key=SECRET-KEY&p_cert_id=my-id")
+
+    logged = []
+    monkeypatch.setattr(kamis.config, "require_kamis", lambda: ("SECRET-KEY", "my-id"))
+    monkeypatch.setattr(kamis.requests, "get", lambda *a, **k: Blocked())
+    monkeypatch.setattr(upsert.time, "sleep", lambda s: None)
+    monkeypatch.setattr(upsert, "write_log", lambda *a, **k: logged.append(str((a[1:], k))))
+    _, _, failed = upsert.run_market(None, "2026-12-21", kamis.RETAIL, True, {})
+    assert len(failed) == 6
+    assert "SECRET-KEY" not in capsys.readouterr().out + "".join(logged)

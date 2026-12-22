@@ -126,3 +126,8 @@ def test_write_log_failure_does_not_break_connection(conn, pg_db):
     upsert.write_log(conn, DAY, "소매", None, "WRONG_STATUS")              # CHECK 에 걸린다
     upsert.write_log(conn, DAY, "소매", None, "OK")
     assert pg_db.execute("SELECT STATUS FROM TBL_FETCH_LOG").fetchall() == [("OK",)]
+
+
+def test_write_log_masks_cert_key(conn, pg_db):
+    upsert.write_log(conn, DAY, "소매", "200", "ERROR", message="406 for url: http://k?p_cert_key=SECRET&p_cert_id=77")
+    assert pg_db.execute("SELECT MESSAGE FROM TBL_FETCH_LOG").fetchone()[0].endswith("p_cert_key=***&p_cert_id=***")

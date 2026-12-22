@@ -101,7 +101,7 @@ def call_api(cat_code, regday, cls=RETAIL):
         # 인증 실패 등은 JSON 이 아니라 XML/HTML 로 오는 경우가 있다
         raise SystemExit(
             f"JSON 이 아닌 응답이 왔습니다 (HTTP {r.status_code}).\n"
-            f"  인증키를 확인해 주세요.\n  앞부분: {r.text[:300]}"
+            f"  인증키를 확인해 주세요.\n  앞부분: {hide(r.text)[:300]}"
         )
 
 
@@ -250,6 +250,21 @@ def mask(v):
     if isinstance(v, list):
         return [mask(x) for x in v]
     return v
+
+
+_KEY_IN_URL = re.compile(r"(p_cert_(?:key|id)=)[^&\s'\")]+")
+
+
+def hide(text):
+    """오류 문구에 들어간 인증키 · ID 를 가린다.
+
+    requests 의 오류 문구에는 요청 주소가 통째로 들어 있고, KAMIS 는 인증키를 주소로 받는다.
+    그대로 두면 TBL_FETCH_LOG 와 컨테이너 로그에 키가 남는다 (2026-12-22 에 실제로 발견).
+    """
+    text = _KEY_IN_URL.sub(r"\1***", str(text))
+    if config.KAMIS_CERT_KEY:
+        text = text.replace(config.KAMIS_CERT_KEY, "***")
+    return text
 
 
 def raw_text(body):
