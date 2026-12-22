@@ -268,6 +268,7 @@ PostgreSQL 18 (`docker compose` 의 `db` 서비스). 처음 모양은 **`databas
 | `collector/train.py` | **예측 모델 재학습** — 매주 일 03:00 (`.github/workflows/train.yml`) 학습 → 게이트(blend 보다 나은가 · parity) → 통과하면 배포 · `rollback` · `status`. 이력 `TBL_MODEL_RUN` |
 | `collector/forecast.py` | **중기예보 보관** — 기상청이 최근 24시간분만 주므로 발표(06 · 18시)마다 원문과 정리본을 쌓는다 → `TBL_FCST_*` |
 | `collector/scheduler.py` | 컨테이너용 실행기 — 예보 06:40 · 날씨 11:30 · 물가 11:40 · 가격 17:30 · 예보 18:40, 늦게 켜지면 따라잡기 |
+| `collector/relay.py` | KAMIS 가 서버 IP 를 막았을 때 PC 에서 받아 서버 DB 에 넣는다 (`--ssh <호스트>`, 임시 우회로 — [RUNBOOK](docs/RUNBOOK.md) 4장) |
 | `collector/backfill.py` | **과거 가격 백필** — KAMIS 기간 API(품목 · 품종 · 등급별 최대 1년)로 지금 다루는 품종의 과거분을 채운다. 기존 행은 덮어쓰지 않고 `DATA_SOURCE='kamis_period'` 로 표시, 진행은 `TBL_BACKFILL_JOB` 에 남겨 이어받는다 |
 
 | 테이블 | 담는 것 |
