@@ -102,6 +102,7 @@ docker compose exec collector python -m collector.train                       # 
 | `/api/health` 의 `status: degraded` | 응답의 `model.retail` · `model.wholesale` 의 `problems` | 200 은 그대로다 (서비스는 돈다). '예측이 최근 가격을 따라오지 못함' · 'N일째 새로 나오지 않음' → 아래 '예측이 안 바뀜'. 'blend 로 예측 중' → 아래 '예측이 blend 로 나옴'. 긴 연휴(설 · 추석)에는 도매 휴장으로 'N일째' 가 뜰 수 있다. 1분 캐시라 고친 뒤 1분 뒤에 바뀐다 |
 | 예측이 안 바뀜 · 빈 목록 | `SELECT MAX(base_date), model_version, COUNT(*) FROM tbl_price_forecast GROUP BY 2` · `logs collector` | 예측은 17:30 가격 작업의 마지막 단계다. 철 지난 품종(7일 넘게 조사 없음)은 일부러 예측하지 않는다 (빈 목록). 급하면 `collector.predict` |
 | 가격이 안 바뀜 | `logs collector` · `collector.check` | KAMIS 장애면 다음 날 7일치를 다시 받아 메운다. 급하면 `--once` |
+| 가격 수집이 전부 **406** (KAMIS 방화벽이 서버 IP 차단) | `SELECT left(message,60), COUNT(*) FROM tbl_fetch_log WHERE status='ERROR' AND fetched_at > now()-interval '1 day' GROUP BY 1` | KAMIS 에 차단 해제를 문의한다. 풀릴 때까지 **PC 에서** 매일 17:45 이후 `uv run python -m collector.relay --ssh AWS_HG` (받기 → 서버 반영 → 점검 → 예측). 7일 넘게 비었으면 `--days` 를 늘린다 |
 | 날씨 · 물가 수집 실패 | `TBL_INGEST_LOG` 의 ERROR 행 | 키 만료(공공데이터포털 활용기간 · ECOS) → Secrets 갱신 후 재배포 |
 | **예보가 빠짐** | `SELECT TM_FC, COUNT(*) FROM TBL_FCST_RAW GROUP BY 1 ORDER BY 1 DESC LIMIT 5` | 기상청은 **최근 24시간분만** 준다 — 24시간 안이면 `--once forecast_am` 으로 메운다. 지나면 되살릴 수 없다 |
 | 백업 실패 (Actions 빨간불) | backup 작업 로그 | 버킷 연결(Lightsail 리소스 액세스) · 디스크 · `aws s3 ls s3://hyungnss-nongsdak` |
