@@ -101,7 +101,7 @@ def call_period(c, s, e):
         except (requests.RequestException, ValueError) as ex:
             last = ex
             time.sleep(5 * (attempt + 1))
-    raise RuntimeError(f"{RETRIES}번 시도했지만 실패: {type(last).__name__}: {last}")
+    raise RuntimeError(f"{RETRIES}번 시도했지만 실패: {type(last).__name__}: {kamis.hide(last)}")
 
 
 def _price(v):

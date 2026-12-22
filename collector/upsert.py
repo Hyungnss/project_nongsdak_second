@@ -181,7 +181,7 @@ def write_log(conn, survey_date, market, cat_code, status, fetched=0, upserted=0
             cur.execute(LOG_SQL, dict(
                 survey_date=survey_date, market_type=market, category_code=cat_code,
                 status=status, rows_fetched=fetched, rows_upserted=upserted,
-                message=(message or "")[:500] or None))
+                message=fetcher.hide(message or "")[:500] or None))
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -280,7 +280,7 @@ def run_market(conn, day, cls, dry, retail_data):
             body = fetcher.call_api(cat_code, day, cls)
         except Exception as e:
             # 한 부류가 실패해도 나머지는 계속 받는다.
-            msg = f"{type(e).__name__}: {e}"
+            msg = fetcher.hide(f"{type(e).__name__}: {e}")
             print(f"{label} 실패 — {msg}")
             failed.append(cat_code)
             if conn:
@@ -311,7 +311,7 @@ def run_market(conn, day, cls, dry, retail_data):
                 try:
                     retail_data[cat_code] = fetcher.call_api(cat_code, day, fetcher.RETAIL).get("data")
                 except Exception as e:
-                    msg = f"비교할 소매 축산물을 못 받음 — {type(e).__name__}: {e}"
+                    msg = fetcher.hide(f"비교할 소매 축산물을 못 받음 — {type(e).__name__}: {e}")
                     print(f"{label} 실패 — {msg}")
                     failed.append(cat_code)
                     if conn:
