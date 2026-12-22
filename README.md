@@ -407,7 +407,7 @@ project_nongsdak/
 
 Python 3.11 · fastapi · uvicorn · psycopg 3 (+ psycopg-pool) · pandas · LightGBM · prometheus-fastapi-instrumentator
 PostgreSQL 18.7 · Docker 이미지는 `python:3.11.18-slim-bookworm` 기반 · 의존성은 uv 로 고정 (`uv.lock`)
-서버: AWS Lightsail(1.9GB) · caddy 2.11 · prometheus 3.16 · grafana 13.3 · loki 3.7 · fluent-bit 5.2 — 지금 버전 **v2.12.0**
+서버: AWS Lightsail(1.9GB) · caddy 2.11 · prometheus 3.16 · grafana 13.3 · loki 3.7 · fluent-bit 5.2 — 지금 버전 **v2.12.1**
 
 ## 가격 예측 모델
 
